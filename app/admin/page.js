@@ -178,7 +178,7 @@ export default async function Admin({ searchParams }) {
                 <strong className="clip">{b.name}</strong>
                 <span className="request-contact"><a href={`tel:${b.phone}`}>{b.phone}</a></span>
                 {b.money && <small className="age">
-                  <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: t, show: 'all' })}#pay-${b.money.ref}`}>{STATE[b.money.state]}</Link>
+                  <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: t, show: 'all', open: b.money.ref })}#pay-${b.money.ref}`}>{STATE[b.money.state]}</Link>
                   {b.money.due > 0 && ` · due ${rs(b.money.due)}`}
                 </small>}
               </div>
@@ -218,7 +218,7 @@ export default async function Admin({ searchParams }) {
                 <dt>Phone</dt><dd><a href={`tel:${sel.phone}`}>{sel.phone}</a></dd>
                 <dt>Code</dt><dd translate="no">{bookingRef(sel.ref ?? sel.id)}</dd>
                 {money && <><dt>Payment</dt><dd>
-                  <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: sel.day, show: 'all' })}`}>{STATE[money.state]}</Link>
+                  <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: sel.day, show: 'all', open: money.ref })}#pay-${money.ref}`}>{STATE[money.state]}</Link>
                   {money.due > 0 && <span className="muted"> · due {rs(money.due)}</span>}
                 </dd></>}
                 <dt>{sel.created_by ? 'Booked' : 'Requested'}</dt>

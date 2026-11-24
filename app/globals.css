@@ -351,7 +351,21 @@ input, select { font-size: 16px; } /* never smaller: iPhones zoom into inputs un
 .chips a { padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: .9rem; font-weight: 600; }
 @media (hover: hover) { .chips a:hover { border-color: var(--accent); } }
 .chips a[aria-current] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
-.pay-row { border-style: solid; border-color: var(--line); scroll-margin-top: 76px; } /* clear the floating notice */
+.pay-item { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); scroll-margin-top: 76px; } /* clear the floating notice */
+.pay-row { border: 0; border-top: 1px dashed var(--line); border-radius: 0 0 16px 16px; background: none; }
+/* the collapsed bill: name + status on top, when / code + due below, chevron at the end */
+.pay-sum { display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; gap: 2px 12px; align-items: center; padding: 12px 14px;
+  list-style: none; cursor: pointer; border-radius: 16px; }
+.pay-sum::-webkit-details-marker { display: none; }
+.pay-sum::after { content: ""; grid-column: 3; grid-row: 1 / span 2; width: 8px; height: 8px; border: solid var(--muted);
+  border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; justify-self: center; }
+details[open] > .pay-sum::after { transform: rotate(-135deg); }
+.pay-sum:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pay-sum > strong { grid-column: 1; }
+.pay-sum-when { grid-column: 1; display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: .85rem;
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.pay-sum-money { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: end; gap: 2px; font-size: .85rem;
+  font-variant-numeric: tabular-nums; }
 .pay-money { display: grid; justify-items: end; gap: 4px; font-size: .9rem; font-variant-numeric: tabular-nums; text-align: right; }
 .pay-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 12px; }
 .pay-form label { margin: 0; font-size: .85rem; }
@@ -394,9 +408,7 @@ input, select { font-size: 16px; } /* never smaller: iPhones zoom into inputs un
   /* phones: when on top, customer left + status right, then the payment button, then the bill */
   .pay-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
   .pay-row > * { grid-column: 1 / -1; }
-  .pay-row > .request-who { grid-column: 1; }
   .pay-money { display: contents; }
-  .pay-money > .status { grid-column: 2; grid-row: 2; align-self: center; }
   .pay-money > :not(.status) { grid-column: 1 / -1; }
   .pay-money .btn { width: 100%; padding-block: 10px; } /* Record / Unconfirm Payment: full-width, easy to hit */
 }

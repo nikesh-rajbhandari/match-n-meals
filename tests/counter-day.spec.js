@@ -75,11 +75,13 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
 
   await test.step('record the booking’s payment', async () => {
     await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
-    const row = page.locator('.pay-row', { hasText: 'E2E Customer' });
+    const row = page.locator('.pay-item', { hasText: 'E2E Customer' });
+    await expect(row.getByRole('button', { name: 'Record Payment' })).toBeHidden(); // bills start collapsed
+    await row.locator('summary').click();
     await row.getByRole('button', { name: 'Record Payment' }).click();
     await page.getByRole('button', { name: 'Confirm Payment' }).click();
     await expect(notice).toContainText('Paid in full');
-    await expect(page.locator('.pay-row', { hasText: 'E2E Customer' }).locator('.status')).toHaveText('Paid');
+    await expect(row.locator('.status')).toHaveText('Paid'); // reopened on this bill after the action
   });
 
   await test.step('Taken counts it today, not on the booking date', async () => {
@@ -89,7 +91,8 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
 
   await test.step('add water to the booking on the Payments tab, then pay for it', async () => {
     await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
-    const row = page.locator('.pay-row', { hasText: 'E2E Customer' });
+    const row = page.locator('.pay-item', { hasText: 'E2E Customer' });
+    await row.locator('summary').click();
     await row.getByRole('button', { name: /Add a water bottle/ }).click();
     await expect(notice).toContainText('1 bottle');
     await row.getByRole('button', { name: /Add a water bottle/ }).click();

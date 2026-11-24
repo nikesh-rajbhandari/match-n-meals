@@ -100,7 +100,8 @@ export default async function Payments({ q, owner }) {
   const sum = (f) => all.reduce((s, b) => s + f(b.m), 0);
   const held = sum((m) => m.held);
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
-  const backFor = (ref) => `${href({})}#pay-${ref}`; // after an action, land back on the row
+  const backFor = (ref) => `${href({ open: ref })}#pay-${ref}`; // after an action, land back on the row, opened
+  const opened = Number(q.open); // ?open=<bill ref>: that bill starts expanded
   const Back = ({ to }) => <input type="hidden" name="back" value={backFor(to)} />;
   const Method = () => (
     <select name="method" aria-label="Method" defaultValue="cash"><option value="cash">Cash</option><option value="qr">QR</option></select>
@@ -190,13 +191,25 @@ export default async function Payments({ q, owner }) {
             const lastPaid = live.findLast((e) => e.kind === 'payment'); // what Unconfirm Payment voids
             const lastRefund = live.findLast((e) => e.kind === 'refund'); // what Undo Refund voids
             return (
-              <li key={b.ref} id={`pay-${b.ref}`} className="request pay-row">
+              <li key={b.ref} id={`pay-${b.ref}`} className="pay-item">
+                {/* collapsed: one line per bill, so a day's bills fit on a phone screen; tap to open the bill and its actions */}
+                <details open={b.refs.includes(opened)}>
+                <summary className="pay-sum">
+                  <strong className="clip">{b.name}</strong>
+                  <span className="pay-sum-when">
+                    <Icon name={b.court} /> {period !== 'day' && `${shortDay(b.day)} · `}{spans(b.hours).replaceAll(':00', '')}
+                  </span>
+                  <span className="pay-sum-money">
+                    <span className={`status ${m.state}`}>{STATE[m.state]}{m.state === 'held' && ` · ${rs(m.held)} held`}</span>
+                    {m.due > 0 && <b>{rs(m.due)} due</b>}
+                  </span>
+                </summary>
+                <div className="request pay-row">
                 <Link href={`/admin?${new URLSearchParams({ court: b.court, date: b.day, hour: b.hours[0] })}#detail`} className="request-when">
                   <strong>{shortDay(b.day)}, {spans(b.hours)} <small className="bs">{bs(b.day, 'D MMMM')}</small></strong>
                   <span><Icon name={b.court} /> {COURTS[b.court]} · <b translate="no">{codes(b)}</b></span>
                 </Link>
                 <div className="request-who">
-                  <strong className="clip">{b.name}</strong>
                   <span className="request-contact">
                     <a href={`tel:${b.phone}`}>{b.phone}</a>
                     {m.due > 0 && <a href={waBalance(b, m.due)} target="_blank" rel="noopener" className="wa">WhatsApp</a>}
@@ -205,7 +218,6 @@ export default async function Payments({ q, owner }) {
                 <div className="pay-money">
                   {/* add water to the booking any time (during or after the game); it's due with the rest of the bill */}
                   {(m.court > 0 || m.bottles > 0) && <WaterCounter action={water} back={backFor(b.ref)} bookingRef={b.ref} count={m.bottles} name={b.name} />}
-                  <span className={`status ${m.state}`}>{STATE[m.state]}{m.state === 'held' && ` · ${rs(m.held)} held`}</span>
                   {m.total > 0 && (m.due > 0 ? (
                     <Popup className="btn small" label="Record Payment" title="Record Payment">
                       <p><b translate="no">{codes(b)}</b> · {b.name}</p>
@@ -286,6 +298,8 @@ export default async function Payments({ q, owner }) {
                     <ConfirmButton className="btn ghost small" message={`Record a refund on ${bookingRef(b.ref)}?`}>Refund</ConfirmButton>
                   </form>
                 )}
+                </div>
+                </details>
               </li>
             );
           })}
