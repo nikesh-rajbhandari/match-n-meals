@@ -18,14 +18,21 @@ Set these in `lib/config.js` when ready (until then the QR is a placeholder and 
 - `DEPOSIT` - deposit amount in rupees
 
 ## Setup
-1. Create a free project at https://neon.tech, open the **SQL Editor**, run `schema.sql`.
+1. Create a free project at https://neon.tech.
 2. Create `.env.local`:
    ```
    DATABASE_URL=postgresql://...   # Neon "pooled" connection string
    ADMIN_USERNAME=admin                 # username of the permanent owner account (optional, default admin)
    ADMIN_PASSWORD=pick-something-long   # its password
    ```
-3. `npm install && npm run dev` → http://localhost:3000
+3. `npm install`, then `DB_ENV=production npm run migrate` to create the tables in Neon, then `npm run dev` → http://localhost:3000.
+   For a local database instead: add `DB_ENV=local` to `.env.local` and run `npm run db:up` (Docker; applies the migrations too).
+
+## Database changes
+Every schema change is a new file in `migrations/` (`004-what-it-does.sql`; plain SQL, statements end with `;` at the end of a
+line). `npm run migrate` applies the files a database hasn't had yet, each in one transaction, and records them in
+`schema_migrations`. Run it locally, then against production **before** deploying code that needs it:
+`DB_ENV=production npm run migrate`. It never runs during the Vercel build (preview builds would change production).
 4. Open `/admin` and log in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`. That's the permanent owner: it always uses those two
    values and can't be edited, disabled or demoted in the app. Add the other staff on the **Staff** tab.
    Each change on Bookings and Payments records who made it.

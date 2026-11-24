@@ -1,4 +1,4 @@
--- Run once in the Neon SQL editor.
+-- 001: the schema as it stood before migration files (production already has it; `npm run migrate` only records it there).
 create table if not exists bookings (
   id         serial primary key,
   court      text not null check (court in ('pickleball', 'basketball')),
@@ -26,13 +26,12 @@ create table if not exists bookings (
 -- and unblocked rows don't, so the slot can be booked again.
 create unique index if not exists bookings_slot on bookings (court, date, hour) where status in ('pending', 'approved', 'blocked');
 
--- Money ledger, one row per event: payment (deposit or balance), discount (at most one per booking, off the court price
--- only), refund, charge (one water bottle, note 'Water', amount = the water price when it was taken). Whole rupees.
+-- Money ledger, one row per event: payment (deposit or balance), discount (at most one per booking), refund. Whole rupees.
 -- Keyed by booking ref, not a foreign key: rows outlive cancelled bookings on purpose.
 create table if not exists payments (
   id         serial primary key,
   ref        int  not null,
-  kind       text not null check (kind in ('payment', 'discount', 'refund', 'charge')),
+  kind       text not null check (kind in ('payment', 'discount', 'refund')),
   amount     int  not null check (amount > 0),
   method     text check (method in ('cash', 'qr')), -- null for discounts
   note       text,
@@ -83,19 +82,3 @@ create table if not exists activity (
   correction boolean not null default false -- an undo (unconfirm, undo refund, undo no-show, discount replaced)
 );
 create index if not exists activity_ref on activity (ref);
-
--- Prices owners set on the admin Settings tab: Rs per court-hour, Rs per water bottle. Bookings copy the court price into
--- bookings.rate when made, so changing a price never rewrites past bills.
-create table if not exists prices (
-  item       text primary key check (item in ('pickleball', 'basketball', 'water')),
-  amount     int  not null check (amount > 0 and amount < 10000000),
-  updated_by text,                 -- staff name; null = the starting price below
-  updated_at timestamptz not null default now()
-);
-insert into prices (item, amount) values ('pickleball', 1500), ('basketball', 1500) on conflict do nothing;
--- (no water price yet: an owner sets it on the Settings tab)
-
--- Migration for prices: run the create table + insert above.
--- Migration for the water counter:
--- alter table payments drop constraint payments_kind_check;
--- alter table payments add constraint payments_kind_check check (kind in ('payment', 'discount', 'refund', 'charge'));

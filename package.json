@@ -1,13 +1,16 @@
 {
   "name": "match-n-meals",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:up": "docker compose up -d --wait",
+    "db:up": "docker compose up -d --wait && npm run migrate",
     "db:down": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d --wait"
+    "db:reset": "docker compose down -v && npm run db:up",
+    "migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "test": "node --test lib/"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

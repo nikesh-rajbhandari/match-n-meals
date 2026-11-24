@@ -1,6 +1,6 @@
 import { stampFmt } from '@/lib/dates';
 
-// A booking's activity log (schema.sql `activity`), oldest first, folded to one line until opened.
+// A booking's activity log (`activity` table, migrations/001-baseline.sql), oldest first, folded to one line until opened.
 // Corrections (unconfirmed payments, undone refunds / no-shows, replaced discounts) are flagged so mistakes stand out.
 export default function History({ entries }) {
   if (!entries.length) return null;
