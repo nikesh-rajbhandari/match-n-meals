@@ -8,6 +8,8 @@ import { COURTS, OPEN_HOUR, CLOSE_HOUR, TZ, hours, fmtHour, rs, spans, bookingRe
 import { today, hourNow, isDate, addDays, shortDay, stampFmt, weekOf } from '@/lib/dates';
 import { STATE } from '@/lib/money';
 import { getPrices } from '@/lib/prices';
+import { sellWater } from './payment-actions';
+import SellWater from './SellWater';
 import Icon from '@/app/Icon';
 import { isAdmin, logIn, endSession, backTo, moneyFor } from '@/lib/admin';
 import Payments from './Payments';
@@ -283,12 +285,13 @@ export default async function Admin({ searchParams }) {
   const here = href(hour === null ? {} : { hour });
 
   // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance
-  const [playing, all] = await Promise.all([
+  const [playing, all, prices] = await Promise.all([
     sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours
         from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
         having ${hourNow()} = any(array_agg(hour)) order by court`
       .then((rows) => Promise.all(rows.map(async (b) => ({ ...b, money: await moneyFor(b.ref) })))),
     sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
+    getPrices(),
   ]);
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
   const gone = all.filter((b) => GONE[b.status]);
@@ -325,7 +328,10 @@ export default async function Admin({ searchParams }) {
     <section className="section admin">
       {head('bookings')}
 
-      <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
+      <div className="h-row">
+        <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
+        <SellWater action={sellWater} back={here} price={prices.water} />
+      </div>
       {playing.length === 0 ? (
         <p className="empty">No games on court right now.</p>
       ) : (

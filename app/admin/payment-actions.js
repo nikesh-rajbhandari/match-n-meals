@@ -5,6 +5,7 @@ import { sql, log } from '@/lib/db';
 import { isAdmin, backTo, moneyFor } from '@/lib/admin';
 import { parseRs, parseDiscount } from '@/lib/money';
 import { rs, spans, bookingRef, TZ } from '@/lib/config';
+import { getPrices } from '@/lib/prices';
 
 // Payments tab actions. Messages name the booking code, not the customer: ?msg= ends up in URLs and request logs.
 const METHODS = ['cash', 'qr'];
@@ -136,4 +137,37 @@ export async function undoNoShow(form) {
   }
   await log(me.name, m.ref, 'Undid the no-show · approved again', true);
   done(form, `${m.refs.map(bookingRef).join(', ')} is no longer a no-show. What’s left is due again.`);
+}
+
+// Sell Water: bottles for someone with no booking, paid on the spot. The sale gets its own code from the bookings id
+// sequence (no bookings row), with one charge row per bottle and one payment, all in one statement.
+export async function sellWater(form) {
+  const me = await isAdmin();
+  if (!me) return;
+  const qty = Number(form.get('qty')), method = String(form.get('method'));
+  const price = (await getPrices()).water;
+  if (!price) return done(form, 'Set the water price on the Settings tab first', true);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 50) return done(form, 'Enter 1 to 50 bottles', true);
+  if (!METHODS.includes(method)) return done(form, 'Pick cash or QR', true);
+  if (qty * price !== Number(form.get('expect'))) return done(form, 'The water price just changed. Check the total and try again.', true);
+  const [{ ref }] = await sql`with r as (select nextval(pg_get_serial_sequence('bookings', 'id'))::int as ref),
+      c as (insert into payments (ref, kind, amount, note, created_by)
+        select r.ref, 'charge', ${price}::int, 'Water', ${me.name} from r, generate_series(1, ${qty}::int))
+    insert into payments (ref, kind, amount, method, note, created_by)
+      select ref, 'payment', ${qty * price}::int, ${method}, 'Counter sale', ${me.name} from r returning ref`;
+  const what = `water × ${qty} · ${rs(qty * price)} ${method === 'qr' ? 'QR' : 'cash'}`;
+  await log(me.name, ref, `Counter sale · ${what}`);
+  done(form, `Sold ${what} (${bookingRef(ref)})`);
+}
+
+// Undo a counter sale: voids all its rows (kept, crossed out, with who and when). Bookings' bills can't be undone here.
+export async function undoSale(form) {
+  const me = await isAdmin();
+  if (!me) return;
+  const ref = Number(form.get('ref'));
+  const rows = Number.isInteger(ref) ? await sql`update payments set voided_by = ${me.name}, voided_at = now()
+    where ref = ${ref} and voided_at is null and not exists (select 1 from bookings b where coalesce(b.ref, b.id) = ${ref})
+    returning kind` : [];
+  if (rows.length) await log(me.name, ref, 'Undid the counter sale', true);
+  done(form, rows.length ? `Undid counter sale ${bookingRef(ref)}` : 'That sale is already undone', !rows.length);
 }
