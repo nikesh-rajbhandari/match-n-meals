@@ -6,8 +6,9 @@ import './globals.css';
 const geist = Geist({ subsets: ['latin'], display: 'swap' });
 
 export const metadata = {
-  title: 'Match & Meals | Court Booking',
-  description: 'Book pickleball and basketball courts, open every day 6 AM to 9 PM.',
+  title: 'Match & Meals Admin',
+  description: 'Staff app for court bookings, payments and water sales.',
+  robots: { index: false, follow: false }, // staff only: keep it out of search results
 };
 
 // matches --bg in globals.css

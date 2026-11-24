@@ -26,7 +26,6 @@ p { text-wrap: pretty; }
 h1 { font-size: clamp(2rem, 4vw, 2.6rem); }
 h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); }
 .muted { color: var(--muted); font-weight: 400; }
-.lead { font-size: 1.15rem; color: var(--muted); max-width: 46ch; margin: 0 0 20px; }
 
 /* header */
 .nav { display: flex; align-items: center; height: 64px; padding: 0 20px; max-width: 1160px; margin: 0 auto; }
@@ -50,41 +49,8 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); }
 
 /* layout */
 .section { max-width: 1160px; margin: 0 auto; padding: 72px 20px; }
-.narrow { max-width: 620px; padding-top: 48px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 24px; box-shadow: var(--shadow); }
 
-/* hero: full-bleed court photo behind the copy, live booker floating on the right.
-   Copy sits on a dark scrim in both themes, so it uses fixed light colors. */
-.hero { position: relative; isolation: isolate; margin-top: -64px; padding-top: 64px; overflow: hidden; }
-body:has(.hero) .nav { position: relative; z-index: 1; color: #f2f6f4; }
-body:has(.hero) .logo span { color: #2dd4bf; }
-.hero-bg { position: absolute; inset: 0; z-index: -1; background: #0c100f; }
-.hero-bg img { object-fit: cover; }
-.hero-bg [data-court="basketball"] { transform: scaleX(-1); } /* mirrored so the ball sits left of the booking panel */
-.hero-bg::after { content: ""; position: absolute; inset: 0;
-  background: linear-gradient(90deg, rgb(6 12 11 / .82) 0%, rgb(6 12 11 / .55) 45%, rgb(6 12 11 / .25) 100%),
-              linear-gradient(180deg, transparent 55%, var(--bg) 100%); }
-.hero-bg [data-court="basketball"],
-.hero:has(.seg [data-court="basketball"][aria-pressed="true"]) .hero-bg [data-court="pickleball"] { display: none; }
-.hero:has(.seg [data-court="basketball"][aria-pressed="true"]) .hero-bg [data-court="basketball"] { display: block; }
-@media (prefers-reduced-motion: no-preference) { .hero-bg img { animation: fade .5s var(--ease); } }
-@keyframes fade { from { opacity: 0; } }
-.hero-inner { max-width: 1160px; margin: 0 auto; padding: 56px 20px 72px; display: grid; gap: 48px;
-  grid-template-columns: 1fr minmax(0, 520px); align-items: start; }
-.hero-copy { padding-top: 40px; color: #f2f6f4; text-shadow: 0 1px 12px rgb(0 0 0 / .35); }
-.hero h1 { font-size: clamp(2.5rem, 5.5vw, 4.25rem); line-height: 1.02; letter-spacing: -.04em; max-width: 12ch; }
-.hero h1 em { color: #2dd4bf; }
-.hero .lead { max-width: 34ch; color: rgb(242 246 244 / .85); }
-.hours-pill { display: inline-block; margin: 0; padding: 6px 14px; border-radius: 999px; font-weight: 500; font-size: .95rem; }
-.hero .hours-pill { background: rgb(255 255 255 / .14); color: #f2f6f4; backdrop-filter: blur(8px); text-shadow: none; }
-@media (max-width: 900px) {
-  .hero-inner { grid-template-columns: 1fr; gap: 24px; padding-top: 32px; }
-  .hero-copy { padding-top: 0; position: static; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .hero-copy, .hero-panel { animation: rise .7s var(--ease) both; }
-  .hero-panel { animation-delay: .08s; }
-}
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 
 /* booker */
@@ -92,7 +58,6 @@ label, .label { display: block; font-weight: 600; margin: 20px 0 8px; font-size:
 .week-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 22px 0 8px; }
 .week-head .label { margin: 0; }
 .week-nav { display: flex; align-items: center; gap: 4px; }
-.range { margin-right: 6px; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .week-nav button, .week-nav a { display: inline-grid; place-items: center; text-decoration: none; min-width: 32px; height: 32px; padding: 0 10px; font: inherit; font-size: .85rem; font-weight: 600; color: var(--ink);
   border: 1px solid var(--line); border-radius: 999px; background: var(--surface); cursor: pointer; transition: border-color .15s, transform .15s var(--ease); }
 .week-nav a:hover, .week-nav button:hover:not(:disabled) { border-color: var(--accent); }
@@ -155,23 +120,8 @@ input::placeholder { color: var(--muted); }
 
 .form .btn { margin-top: 22px; width: 100%; }
 .err { color: var(--danger); font-weight: 600; }
-.link-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .empty { padding: 24px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
 @media (prefers-reduced-motion: no-preference) { .form { animation: rise .4s var(--ease) both; } }
-
-/* how it works */
-.how ol { list-style: none; counter-reset: s; padding: 0; margin: 32px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-.how li { counter-increment: s; border-top: 2px solid var(--line); padding-top: 20px; color: var(--muted); }
-.how li::before { content: counter(s); display: block; font-size: 2.5rem; font-weight: 700; line-height: 1; color: var(--accent); margin-bottom: 12px; }
-.how strong { display: block; color: var(--ink); font-size: 1.15rem; }
-@media (max-width: 760px) { .how ol { grid-template-columns: 1fr; gap: 24px; } }
-
-/* visit */
-.visit { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; border-top: 1px solid var(--line); }
-.visit p { margin: 0 0 6px; }
-.visit a { text-decoration: none; border-bottom: 1px solid var(--line); }
-.big-num { white-space: nowrap; font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .visit { grid-template-columns: 1fr; gap: 32px; } }
 
 .footer { text-align: center; padding: 32px 20px; color: var(--muted); border-top: 1px solid var(--line); font-size: .9rem; }
 
@@ -188,25 +138,9 @@ input::placeholder { color: var(--muted); }
 .popup dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; text-align: left; margin: 0; background: var(--raised); border-radius: 10px; padding: 14px 18px; }
 .popup dt { color: var(--muted); }
 .popup dd { margin: 0; font-weight: 600; text-align: right; }
-.popup .note { margin: 14px 0 0; font-size: .9rem; color: var(--muted); }
 .popup .btn { width: 100%; margin-top: 16px; }
 @media (prefers-reduced-motion: no-preference) { .popup[open] { animation: rise .3s var(--ease); } }
 
-/* pay-deposit popup: phone vs computer halves (pointer/hover, not UA sniffing) */
-.popup:has(.pay) { width: min(620px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
-.on-phone { display: none; }
-@media (hover: none) and (pointer: coarse) { .on-phone { display: revert; } .on-desk { display: none !important; } }
-.pay .ref { display: inline-block; margin: 0 0 18px; padding: 6px 14px; border-radius: 999px; background: var(--accent-soft); color: var(--ink); }
-.pay .ref strong { font-size: 1.1rem; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-.pay-steps { list-style: none; counter-reset: s; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 0 0 18px; padding: 0; text-align: left; }
-.pay-steps li { counter-increment: s; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border: 1px solid var(--line);
-  border-radius: 16px; text-align: center; font-size: .9rem; color: var(--muted); }
-.pay-steps li > strong { color: var(--ink); font-size: 1rem; }
-.pay-steps li > strong::before { content: counter(s) ". "; color: var(--accent); }
-.pay-steps .btn { width: 100%; margin: 0; }
-.qr { width: 180px; height: 180px; padding: 8px; border-radius: 10px; background: #fff; } /* QR codes need a light background in dark mode too */
-.qr-placeholder { display: grid; place-items: center; border: 2px dashed var(--line); background: var(--raised); color: var(--muted); font-weight: 600; text-align: center; }
-@media (max-width: 560px) { .pay-steps { grid-template-columns: 1fr; } }
 
 /* admin */
 .login { max-width: 420px; padding-top: 80px; }
@@ -262,7 +196,6 @@ input::placeholder { color: var(--muted); }
 .water small { color: var(--muted); font-size: .72rem; }
 .request-who .wa { color: var(--accent); font-weight: 600; }
 .age { color: var(--muted); font-size: .8rem; }
-.age.stale { color: var(--danger); font-weight: 600; }
 .wa-btn { width: 100%; margin-top: 10px; }
 .actions { display: flex; gap: 8px; align-items: center; }
 .btn.danger { color: var(--danger); }
@@ -382,8 +315,6 @@ input::placeholder { color: var(--muted); }
 
 /* admin tabs + approve-with-deposit */
 .admin-tabs { margin-bottom: 20px; }
-.approve { display: flex; gap: 8px; }
-.approve input { margin: 0; width: 7.5em; }
 
 /* Payments tab: period picker, totals, filter chips, one row per booking with its price breakdown */
 .pay-period .seg { max-width: 360px; }
@@ -448,12 +379,6 @@ input::placeholder { color: var(--muted); }
 .status.part { background: var(--surface); color: var(--ink); border: 1px dashed var(--muted); }
 .status.paid, .status.refunded { background: var(--accent-soft); color: var(--ink); }
 .status.noshow, .status.no_show, .status.cancelled, .status.rejected { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
-/* public booking status page (/b/MNM-97) */
-.booking-status dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 16px 0; padding: 14px 18px; border-radius: 10px; background: var(--raised); }
-.booking-status dt { color: var(--muted); }
-.booking-status dd { margin: 0; font-weight: 600; text-align: right; }
-.booking-status .actions { flex-wrap: wrap; margin-top: 16px; }
-.booking-status .qr { display: block; margin: 0 auto; }
 @media (max-width: 640px) {
   /* phones: when on top, customer left + status right, then the payment button, then the bill */
   .pay-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }

@@ -2,7 +2,7 @@
   "id": "/admin",
   "name": "Match & Meals Admin",
   "short_name": "M&M Admin",
-  "description": "Approve court bookings and get notified of new requests.",
+  "description": "Court bookings, payments and water sales for Match & Meals staff.",
   "start_url": "/admin",
   "scope": "/admin",
   "display": "standalone",

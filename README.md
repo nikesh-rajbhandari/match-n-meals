@@ -2,20 +2,16 @@
 
 Court booking (pickleball / basketball, 6 AM - 9 PM) + admin panel. Next.js on Vercel, Postgres on Neon.
 
-## Pages
-- `/` - booking widget up top, then how it works, hours and contact (edit `app/page.js`)
-- `/book` - the same booking widget on its own; customer requests start as **pending** and hold the slot
-- `/admin` - password-protected: "In Progress" (games on court right now, with what they still owe), then a schedule per court and day; click an hour to see who booked it, approve (website requests show as Pending) or cancel, or add a walk-in on a free hour (approved straight away). Owners set court and water prices on the Settings tab
+## What it is
+A staff-only app, installed on phones as a PWA from `/admin` (`/` redirects there). Customers book by phone, WhatsApp
+or at the counter; staff enter every booking, so there's no public site and no deposit flow.
 
-Opening hours and courts live in `lib/config.js`. Court and water prices are set by owners on the admin **Settings** tab.
+- **Bookings:** In Progress (games on court right now, their water counter and what they owe), then a schedule per court
+  and day: tap an hour to see who booked it, cancel, move it, or add a booking or a block on free hours.
+- **Payments:** bills by day / week / month: record payments and discounts (court price only), refunds, no-shows.
+- **Settings** (owners): staff accounts and prices for courts and water.
 
-## Deposit + payment proof
-Requests start **pending** (customers see the slot as "On hold") until the Rs 500 deposit is paid. After requesting, the customer gets a booking code (`MNM-<id>`), the payment QR and a WhatsApp link with the code, name and phone pre-filled (a scannable QR on desktop, a button on phones). Admin approves from `/admin` once the screenshot arrives; holds are never auto-released (we can't know if proof was sent), but requests older than 2 h are flagged.
-
-Set these in `lib/config.js` when ready (until then the QR is a placeholder and WhatsApp buttons are hidden):
-- `WHATSAPP` - venue number, digits with country code, e.g. `9779812345678`
-- `PAY_QR` - merchant QR image saved in `public/`, e.g. `/pay-qr.png`
-- `DEPOSIT` - deposit amount in rupees
+Opening hours and courts live in `lib/config.js`.
 
 ## Setup
 1. Create a free project at https://neon.tech.

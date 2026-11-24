@@ -1,13 +1,12 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { sql, log } from '@/lib/db';
 import { notifyAdmins } from '@/lib/push';
-import { COURTS, OPEN_HOUR, CLOSE_HOUR, TZ, DEPOSIT, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
+import { COURTS, OPEN_HOUR, CLOSE_HOUR, TZ, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, hourNow, isDate, addDays, shortDay, stampFmt, weekOf } from '@/lib/dates';
-import { parseRs, STATE } from '@/lib/money';
+import { STATE } from '@/lib/money';
 import { getPrices } from '@/lib/prices';
 import Icon from '@/app/Icon';
 import { isAdmin, logIn, endSession, backTo, moneyFor } from '@/lib/admin';
@@ -51,38 +50,19 @@ async function logout() {
   revalidatePath('/admin');
 }
 
-// Approves every hour booked together. Deposits vary, so staff type in what the WhatsApp screenshot shows (or leave it blank).
-async function approve(form) {
-  'use server';
-  const me = await isAdmin();
-  if (!me) return;
-  const deposit = String(form.get('deposit') ?? '').trim(), amount = parseRs(deposit);
-  if (deposit && !amount) redirect(backTo(form, 'Enter the deposit in whole rupees, or leave it blank', true));
-  const rows = await sql`update bookings set status = 'approved', approved_by = ${me.name}, approved_at = now()
-    where status = 'pending' and coalesce(ref, id) = (select coalesce(ref, id) from bookings where id = ${Number(form.get('id'))})
-    returning coalesce(ref, id) as ref, name, hour`;
-  if (rows.length && amount) {
-    await sql`insert into payments (ref, kind, amount, method, note, created_by) values (${rows[0].ref}, 'payment', ${amount}, 'qr', 'Deposit', ${me.name})`;
-  }
-  if (rows.length) await log(me.name, rows[0].ref, `Approved${amount ? ` · ${rs(amount)} deposit (QR)` : ' · no deposit recorded'}`);
-  revalidatePath('/admin');
-  redirect(backTo(form, rows.length && `Approved ${rows[0].name}, ${spans(rows.map((r) => r.hour).sort((a, b) => a - b))}${amount ? `. Deposit ${rs(amount)} recorded.` : ''}`));
-}
-
-// Reject (pending -> rejected) and cancel (approved -> cancelled) free the slot. The row stays, with who and when, and
-// shows in the list below the schedule for its day; money paid on it stays on the Payments tab.
+// Cancel frees the slot. The row stays (cancelled, with who and when) and shows in the list below the schedule for its
+// day; money paid on it stays on the Payments tab.
 async function cancel(form) {
   'use server';
   const me = await isAdmin();
   if (!me) return;
-  const [b] = await sql`update bookings b set status = case when b.status = 'pending' then 'rejected' else 'cancelled' end,
-      changed_by = ${me.name}, changed_at = now()
-    where id = ${Number(form.get('id'))} and status in ('pending', 'approved')
-    returning name, hour, status, coalesce(ref, id) as ref,
+  const [b] = await sql`update bookings b set status = 'cancelled', changed_by = ${me.name}, changed_at = now()
+    where id = ${Number(form.get('id'))} and status = 'approved'
+    returning name, hour, coalesce(ref, id) as ref,
       exists (select 1 from payments p where p.ref = coalesce(b.ref, b.id) and p.voided_at is null) as paid`;
-  if (b) await log(me.name, b.ref, `${b.status === 'rejected' ? 'Rejected' : 'Cancelled'} ${fmtHour(b.hour)}`);
+  if (b) await log(me.name, b.ref, `Cancelled ${fmtHour(b.hour)}`);
   revalidatePath('/admin');
-  redirect(backTo(form, b && `${b.status === 'rejected' ? 'Rejected' : 'Cancelled'} ${b.name}, ${fmtHour(b.hour)}. The slot is free again.${b.paid ? ' The money paid stays on the Payments tab.' : ''}`));
+  redirect(backTo(form, b && `Cancelled ${b.name}, ${fmtHour(b.hour)}. The slot is free again.${b.paid ? ' The money paid stays on the Payments tab.' : ''}`));
 }
 
 // Change Date / Time: moves one booked hour that hasn't ended to a free hour that hasn't started, on the same court.
@@ -102,7 +82,7 @@ async function move(form) {
           ref = case when b.date <> ${date}::date and exists (select 1 from bookings o where coalesce(o.ref, o.id) = coalesce(b.ref, b.id) and o.id <> b.id)
             then case when b.id <> coalesce(b.ref, b.id) then b.id else nextval(pg_get_serial_sequence('bookings', 'id')) end
             else b.ref end
-        from o where b.id = o.id and b.status in ('pending', 'approved') and b.date + (b.hour + 1) * interval '1 hour' > now() at time zone ${TZ}
+        from o where b.id = o.id and b.status = 'approved' and b.date + (b.hour + 1) * interval '1 hour' > now() at time zone ${TZ}
         returning b.name, b.court, coalesce(b.ref, b.id) as ref, o.day as from_day, o.hour as from_hour, o.ref as from_ref`;
       if (!b) msg = 'That booking has already ended or was cancelled';
       else {
@@ -238,22 +218,15 @@ const ago = (b) => {
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
-// One-tap WhatsApp to the customer from the admin app (it runs on the admin's phone, where WhatsApp is).
-// `due` = the whole booking's balance (all its hours, minus discount and payments); pending requests don't need it.
-// `site` = this site's origin, for the booking status link (/b/MNM-97) the customer can check any time.
-const waCustomer = (b, due, site) => {
-  const when = `${COURTS[b.court]}, ${shortDay(b.day)}, ${fmtHour(b.hour)}`;
-  const status = `Check it any time: ${site}/b/${bookingRef(b.ref ?? b.id)}`;
-  const text = b.status === 'pending'
-    ? `Hi ${b.name}, this is Match & Meals about your booking ${bookingRef(b.ref ?? b.id)} (${when}). Please pay the ${rs(DEPOSIT)} deposit and send the screenshot here to confirm it. ${status}`
-    : `Hi ${b.name}, your booking ${bookingRef(b.ref ?? b.id)} is confirmed: ${when}. ${due > 0 ? `Please pay the remaining ${rs(due)} at the counter.` : 'It’s fully paid.'} See you! ${status}`;
-  return waLink(waNumber(b.phone), text);
-};
+// One-tap WhatsApp confirmation to the customer from the admin app (it runs on the admin's phone, where WhatsApp is).
+// `due` = the whole bill's balance (all its hours and water, minus discount and payments).
+const waCustomer = (b, due) => waLink(waNumber(b.phone),
+  `Hi ${b.name}, your booking ${bookingRef(b.ref ?? b.id)} at Match & Meals is confirmed: ${COURTS[b.court]}, ${shortDay(b.day)}, ${fmtHour(b.hour)}. `
+  + `${due > 0 ? `Please pay ${rs(due)} at the counter.` : 'It’s fully paid.'} See you!`);
 
 export default async function Admin({ searchParams }) {
   const q = await searchParams;
   const me = await isAdmin();
-  const h = await headers(), site = `${h.get('x-forwarded-proto') ?? 'http'}://${h.get('host')}`;
   if (!me) {
     const err = q.bad ? { 'aria-describedby': 'login-err' } : {};
     return (
@@ -319,7 +292,7 @@ export default async function Admin({ searchParams }) {
   ]);
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
   const gone = all.filter((b) => GONE[b.status]);
-  const day = all.filter((b) => ['pending', 'approved', 'blocked'].includes(b.status));
+  const day = all.filter((b) => ['approved', 'blocked'].includes(b.status));
   const byHour = Object.fromEntries(day.map((b) => [b.hour, b]));
   const sel = hour === null ? null : byHour[hour] ?? null;
   const money = sel?.status === 'approved' ? await moneyFor(sel.ref ?? sel.id) : null;
@@ -338,18 +311,11 @@ export default async function Admin({ searchParams }) {
   const Back = () => <input type="hidden" name="back" value={here} />;
   const Actions = ({ b }) => (
     <div className="actions">
-      {b.status === 'pending' && (
-        <form action={approve} className="approve" autoComplete="off">
-          <Back /><input type="hidden" name="id" value={b.id} />
-          <input name="deposit" inputMode="numeric" placeholder="Deposit Rs" aria-label="Deposit received in rupees (optional)" />
-          <button className="btn">Approve</button>
-        </form>
-      )}
       <form action={cancel}>
         <Back /><input type="hidden" name="id" value={b.id} />
         <ConfirmButton className="btn ghost danger"
-          message={`${b.status === 'pending' ? 'Reject' : 'Cancel'} ${b.name}’s ${fmtHour(b.hour)} booking on ${shortDay(b.day)}? This frees the slot. It stays listed below the schedule.`}>
-          {b.status === 'pending' ? 'Reject' : 'Cancel'}
+          message={`Cancel ${b.name}’s ${fmtHour(b.hour)} booking on ${shortDay(b.day)}? This frees the slot. It stays listed below the schedule.`}>
+          Cancel
         </ConfirmButton>
       </form>
     </div>
@@ -413,7 +379,7 @@ export default async function Admin({ searchParams }) {
             </>
           ) : sel && (
             <>
-              <p className="label">{fmtHour(hour)} - {fmtHour(hour + 1)} <span className={`status ${sel.status}`}>{sel.status === 'pending' ? 'Awaiting deposit' : 'Approved'}</span></p>
+              <p className="label">{fmtHour(hour)} - {fmtHour(hour + 1)} <span className="status approved">Booked</span></p>
               <h3 className="clip">{sel.name}</h3>
               <dl>
                 <dt>Phone</dt><dd><a href={`tel:${sel.phone}`}>{sel.phone}</a></dd>
@@ -435,8 +401,8 @@ export default async function Admin({ searchParams }) {
                   <MoveForm action={move} back={`${here}#detail`} id={sel.id} court={court} date={date} hour={hour} t={t} now={hourNow()} />
                 </Popup>
               )}
-              <a href={waCustomer(sel, money?.due, site)} target="_blank" rel="noopener" className="btn ghost wa-btn">
-                {sel.status === 'pending' ? 'Ask for deposit on WhatsApp' : 'Send confirmation on WhatsApp'}
+              <a href={waCustomer(sel, money?.due)} target="_blank" rel="noopener" className="btn ghost wa-btn">
+                Send confirmation on WhatsApp
               </a>
             </>
           )}>
@@ -452,8 +418,7 @@ export default async function Admin({ searchParams }) {
 
           <ul className="legend" aria-label="Legend">
             <li><span className="swatch free" /> Free</li>
-            <li><span className="swatch pending" /> Pending</li>
-            <li><span className="swatch approved" /> Approved</li>
+            <li><span className="swatch approved" /> Booked</li>
             <li><span className="swatch blocked" /> Blocked</li>
           </ul>
         </HourBoard>
@@ -461,7 +426,7 @@ export default async function Admin({ searchParams }) {
 
       {gone.length > 0 && (
         <>
-          <h2 className="admin-h">Cancelled, Rejected &amp; No-shows <small className="muted">{COURTS[court]}, {shortDay(date)}</small></h2>
+          <h2 className="admin-h">Cancelled &amp; No-shows <small className="muted">{COURTS[court]}, {shortDay(date)}</small></h2>
           <ul className="gone">
             {gone.map((b) => (
               <li key={b.id}>

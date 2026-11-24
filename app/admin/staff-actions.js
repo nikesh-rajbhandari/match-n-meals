@@ -74,7 +74,7 @@ export async function changeStaff(form) {
 }
 
 // Prices panel: every item at once. Only changed prices are written (with who and when) and logged. Existing bookings keep
-// the rate they were made at; the public home page is rebuilt so customers see the new price straight away.
+// the rate they were made at.
 export async function setPrices(form) {
   const me = await owner();
   if (!me) return;
@@ -90,6 +90,5 @@ export async function setPrices(form) {
     on conflict (item) do update set amount = excluded.amount, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
   const text = changed.map((k) => `${ITEMS[k].label} ${old[k] ? `${rs(old[k])} → ` : ''}${rs(want[k])} / ${ITEMS[k].unit}`).join(' · ');
   await log(me.name, null, `Prices · ${text}`);
-  revalidatePath('/');
   done(form, `Saved: ${text}. Existing bookings keep their price.`);
 }

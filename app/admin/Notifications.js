@@ -57,7 +57,7 @@ export default function Notifications() {
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() });
     const res = await saveSubscription(sub.toJSON());
     if (!res.ok) { await sub.unsubscribe(); throw new Error('save failed'); }
-    setState('on'); setNote('Notifications on. This device will ring for every new booking request.');
+    setState('on'); setNote('Notifications on. This device will ring when someone else adds a booking.');
   });
 
   const turnOff = run(async () => {

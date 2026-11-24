@@ -22,6 +22,6 @@ export async function removeSubscription(endpoint) {
 
 export async function sendTest() {
   if (!(await isAdmin())) return { ok: false };
-  await notifyAdmins({ title: 'Notifications are working', body: 'New booking requests will show up like this.', url: '/admin' });
+  await notifyAdmins({ title: 'Notifications are working', body: 'Bookings other staff add will show up like this.', url: '/admin' });
   return { ok: true };
 }
