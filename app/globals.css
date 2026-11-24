@@ -412,3 +412,6 @@ details[open] > .pay-sum::after { transform: rotate(-135deg); }
   .pay-money > :not(.status) { grid-column: 1 / -1; }
   .pay-money .btn { width: 100%; padding-block: 10px; } /* Record / Unconfirm Payment: full-width, easy to hit */
 }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pay-more { margin: 0 0 12px; font-size: .9rem; font-weight: 600; }
+.pay-more a { color: var(--accent); text-decoration: none; }

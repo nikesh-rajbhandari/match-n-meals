@@ -44,7 +44,7 @@ const codes = (b) => b.refs.map(bookingRef).join(', ');
 const waBalance = (b, due) => waLink(waNumber(b.phone),
   `Hi ${b.name}, this is Match & Meals about your booking${b.refs.length > 1 ? 's' : ''} ${codes(b)} (${COURTS[b.court]}, ${shortDay(b.day)}). Please pay the remaining ${rs(due)} at the counter. Thank you!`);
 
-// owner: also show each bill's History and the money-taken-by-staff table
+// owner: also show each bill's History, and the Who Took It page (?view=staff: money taken per staff member)
 export default async function Payments({ q, owner }) {
   const period = PERIODS[q.period] ? q.period : 'day'; // default: today
   const t = today();
@@ -52,12 +52,81 @@ export default async function Payments({ q, owner }) {
   const show = SHOW[q.show] ? q.show : 'open';
   const court = COURTS[q.court] ? q.court : 'all';
   const { start, end, prev, next, label, days } = range(period, date);
-  const keep = { tab: 'payments', period, show, ...(court !== 'all' && { court }) }; // the view's params, minus the date
+  const staffView = owner && q.view === 'staff';
+  // the view's params, minus the date; '' drops one (e.g. view: '' goes back to the bills)
+  const keep = { tab: 'payments', period, show, ...(court !== 'all' && { court }), ...(staffView && { view: 'staff' }) };
   const href = (o) => {
     const p = new URLSearchParams({ ...keep, date, ...o });
     if (p.get('court') === 'all') p.delete('court');
+    for (const [k, v] of [...p]) if (v === '') p.delete(k);
     return `/admin?${p}`;
   };
+
+  // Taken = the cash drawer and QR account: money in (payments) minus money out (refunds) on these days, by the day it
+  // happened (not the booking date), for any booking, by method and by who took / handed it. Undone rows
+  // never moved money. The court filter doesn't apply: the drawer holds both courts' money. Per-staff table: owners only.
+  const moved = await sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
+    from payments where kind in ('payment', 'refund') and voided_at is null
+      and (created_at at time zone ${TZ})::date between ${start} and ${end}
+    group by 1, 2`;
+  const byStaff = moved.reduce((o, r) => ((o[r.who] ??= { cash: 0, qr: 0 })[r.method] += r.amount, o), {});
+  const drawer = moved.reduce((t, r) => ({ ...t, [r.method]: t[r.method] + r.amount }), { cash: 0, qr: 0 });
+  const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
+  const periodNav = (
+    <div className="pay-period">
+      <nav className="seg three" aria-label="Period">
+        {Object.entries(PERIODS).map(([k, l]) => (
+          <Link key={k} href={href({ period: k })} aria-current={period === k ? 'page' : undefined}>{l}</Link>
+        ))}
+      </nav>
+      {period === 'day' ? (
+        <DayPicker date={date} t={t} days={days} link={(d) => href({ date: d })} keep={keep} />
+      ) : (
+        <div className="week-head">
+          <p className="label">{label}<small className="bs">{bs(start, 'D MMM')} - {bs(end, 'D MMM YYYY')}</small></p>
+          <div className="week-nav">
+            {(t < start || t > end) && <Link className="today" href={href({ date: t })}>Today</Link>}
+            <Link aria-label={`Previous ${period}`} href={href({ date: prev })}><span aria-hidden="true">←</span></Link>
+            <Link aria-label={`Next ${period}`} href={href({ date: next })}><span aria-hidden="true">→</span></Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+  const takenBoxes = (
+    <dl className="pay-totals taken">
+      <div><dt>Taken · Cash</dt><dd>{rs(drawer.cash)}</dd></div>
+      <div><dt>Taken · QR</dt><dd>{rs(drawer.qr)}</dd></div>
+    </dl>
+  );
+
+  if (staffView) return (
+    <>
+      <p className="pay-more"><Link href={href({ view: '' })}>← Bills</Link></p>
+      <h2 className="admin-h">Who Took It</h2>
+      {periodNav}
+      {takenBoxes}
+      {taken.length === 0 ? (
+        <p className="empty">No money taken {period === 'day' ? 'on this day' : `in this ${period}`}.</p>
+      ) : (
+        <div className="pay-staff">
+          <table>
+            <caption className="sr-only">Money taken per staff member</caption>
+            <thead><tr><th scope="col">Staff</th><th scope="col">Cash</th><th scope="col">QR</th><th scope="col">Total</th></tr></thead>
+            <tbody>
+              {taken.map((r) => (
+                <tr key={r.who}><th scope="row" className="clip">{r.who}</th><td>{rs(r.cash)}</td><td>{rs(r.qr)}</td><td>{rs(r.cash + r.qr)}</td></tr>
+              ))}
+            </tbody>
+            {taken.length > 1 && (
+              <tfoot><tr><th scope="row">Everyone</th><td>{rs(drawer.cash)}</td><td>{rs(drawer.qr)}</td><td>{rs(drawer.cash + drawer.qr)}</td></tr></tfoot>
+            )}
+          </table>
+          <p className="muted">By the day the money moved, both courts, so Everyone matches Taken. A refund comes off whoever handed it back.</p>
+        </div>
+      )}
+    </>
+  );
 
   // pending and rejected requests haven't paid anything: they stay on the Bookings tab
   const byRef = await sql`
@@ -87,16 +156,6 @@ export default async function Payments({ q, owner }) {
     return { ...b, entries: mine, history: acts.filter((a) => b.refs.includes(a.ref)), m: summarize(b, mine) };
   }).filter((b) => b.m.state !== 'cancelled'); // cancelled with no money left on it: nothing to track
 
-  // Taken = the cash drawer and QR account: money in (payments) minus money out (refunds) on these days, by the day it
-  // happened (not the booking date), for any booking, by method and by who took / handed it. Undone rows
-  // never moved money. The court filter doesn't apply: the drawer holds both courts' money. Per-staff table: owners only.
-  const moved = await sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
-    from payments where kind in ('payment', 'refund') and voided_at is null
-      and (created_at at time zone ${TZ})::date between ${start} and ${end}
-    group by 1, 2`;
-  const byStaff = moved.reduce((o, r) => ((o[r.who] ??= { cash: 0, qr: 0 })[r.method] += r.amount, o), {});
-  const drawer = moved.reduce((t, r) => ({ ...t, [r.method]: t[r.method] + r.amount }), { cash: 0, qr: 0 });
-  const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
   const sum = (f) => all.reduce((s, b) => s + f(b.m), 0);
   const held = sum((m) => m.held);
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
@@ -109,30 +168,9 @@ export default async function Payments({ q, owner }) {
 
   return (
     <>
-      <div className="pay-period">
-        <nav className="seg three" aria-label="Period">
-          {Object.entries(PERIODS).map(([k, l]) => (
-            <Link key={k} href={href({ period: k })} aria-current={period === k ? 'page' : undefined}>{l}</Link>
-          ))}
-        </nav>
-        {period === 'day' ? (
-          <DayPicker date={date} t={t} days={days} link={(d) => href({ date: d })} keep={keep} />
-        ) : (
-          <div className="week-head">
-            <p className="label">{label}<small className="bs">{bs(start, 'D MMM')} - {bs(end, 'D MMM YYYY')}</small></p>
-            <div className="week-nav">
-              {(t < start || t > end) && <Link className="today" href={href({ date: t })}>Today</Link>}
-              <Link aria-label={`Previous ${period}`} href={href({ date: prev })}><span aria-hidden="true">←</span></Link>
-              <Link aria-label={`Next ${period}`} href={href({ date: next })}><span aria-hidden="true">→</span></Link>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <dl className="pay-totals taken">
-        <div><dt>Taken · Cash</dt><dd>{rs(drawer.cash)}</dd></div>
-        <div><dt>Taken · QR</dt><dd>{rs(drawer.qr)}</dd></div>
-      </dl>
+      {periodNav}
+      {takenBoxes}
+      {owner && <p className="pay-more"><Link href={href({ view: 'staff' })}>Who took it →</Link></p>}
 
       <nav className="seg three pay-court" aria-label="Court">
         {Object.entries({ all: 'All Courts', ...COURTS }).map(([k, l]) => (
@@ -155,24 +193,6 @@ export default async function Payments({ q, owner }) {
         Billed to To collect: bookings {period === 'day' ? 'on this day' : `in this ${period}`}{court !== 'all' && `, ${COURTS[court]}`}.
         Taken: money that came in (or was refunded) on {period === 'day' ? 'this day' : `these days`}, for any booking on either court. That’s what the drawer and QR account should show.
       </p>
-
-      {taken.length > 0 && (
-        <div className="pay-staff">
-          <table>
-            <caption>Who took it</caption>
-            <thead><tr><th scope="col">Staff</th><th scope="col">Cash</th><th scope="col">QR</th><th scope="col">Total</th></tr></thead>
-            <tbody>
-              {taken.map((r) => (
-                <tr key={r.who}><th scope="row" className="clip">{r.who}</th><td>{rs(r.cash)}</td><td>{rs(r.qr)}</td><td>{rs(r.cash + r.qr)}</td></tr>
-              ))}
-            </tbody>
-            {taken.length > 1 && (
-              <tfoot><tr><th scope="row">Everyone</th><td>{rs(drawer.cash)}</td><td>{rs(drawer.qr)}</td><td>{rs(drawer.cash + drawer.qr)}</td></tr></tfoot>
-            )}
-          </table>
-          <p className="muted">By the day the money moved, so Everyone matches Taken. A refund comes off whoever handed it back.</p>
-        </div>
-      )}
 
       <nav className="chips" aria-label="Show">
         {Object.entries(SHOW).map(([k, l]) => (
