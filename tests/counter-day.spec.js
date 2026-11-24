@@ -43,9 +43,11 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
 
   await test.step('book a walk-in', async () => {
     await page.goto(`/admin?court=pickleball&date=${DAY}`);
+    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0); // the form waits for an hour to be tapped
+    await page.locator('.slot.free', { hasText: '7:00' }).first().click();
+    await expect(page.getByRole('checkbox', { name: '7 - 8 AM' })).toBeChecked();
     await page.getByLabel('Name', { exact: true }).fill('E2E Customer');
     await page.getByLabel('Phone').fill('9800000000');
-    await page.getByRole('checkbox', { name: '7 - 8 AM' }).check();
     await page.getByRole('button', { name: 'Add Booking (1 hour)' }).click();
     await expect(notice).toContainText('Booked E2E Customer');
   });
@@ -56,9 +58,9 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
       where not exists (select 1 from bookings where court = c and date = ${t} and hour = ${h} and status in ('approved', 'blocked', 'pending'))`)[0]?.c;
     if (!free) return test.info().annotations.push({ type: 'skipped step', description: 'no court free this hour: water counter not checked' });
     await page.goto(`/admin?court=${free}&date=${t}`);
+    await page.locator('.slot.free:not(.past)').first().click(); // the first free hour that hasn't passed is this one
     await page.getByLabel('Name', { exact: true }).fill('E2E Player');
     await page.getByLabel('Phone').fill('9800000001');
-    await page.locator('.hour-picks input[type=checkbox]').first().check(); // the first free chip is this hour
     await page.getByRole('button', { name: /Add Booking/ }).click();
     const card = page.locator('.request', { hasText: 'E2E Player' });
     await card.getByRole('button', { name: /Add a water bottle/ }).click();

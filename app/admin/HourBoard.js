@@ -30,10 +30,10 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
   const toggle = (h) => {
     const next = picked.includes(h) ? picked.filter((x) => x !== h) : [...picked, h].sort((a, b) => a - b);
     setPicked(next);
-    // phones: the form sits below the grid, so bring it into view on the first pick
-    if (!picked.length && next.length && panel.current?.getBoundingClientRect().top > innerHeight) {
-      panel.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    // the form only appears on the first pick; phones have it below the grid, so bring it into view once it's drawn
+    if (!picked.length && next.length) requestAnimationFrame(() => {
+      if (panel.current?.getBoundingClientRect().top > innerHeight) panel.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   const past = new Set(slots.filter((s) => s.past).map((s) => s.h));
@@ -63,7 +63,8 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
       </nav>
       </div>
 
-      <aside className="slot-detail" id="detail" ref={panel} aria-live="polite">
+      {/* nothing until an hour is tapped: a booked hour shows its details, a free one opens the add form */}
+      {(showDetail || picked.length > 0) && <aside className="slot-detail" id="detail" ref={panel} aria-live="polite">
         {showDetail ? detail : (
           <form action={addAction} className="form" autoComplete="off">
             {canBlock && ( // owners only
@@ -106,7 +107,7 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
             </SubmitButton>
           </form>
         )}
-      </aside>
+      </aside>}
     </>
   );
 }

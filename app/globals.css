@@ -219,6 +219,7 @@ input, select { font-size: 16px; } /* never smaller: iPhones zoom into inputs un
 
 /* schedule: same widgets as the customer booker, plus who booked each hour */
 .schedule { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; align-items: start; }
+.schedule:not(:has(.slot-detail)) { grid-template-columns: minmax(0, 1fr); } /* no hour tapped yet: the grid gets the width */
 .schedule .other-day { margin-top: 10px; flex-wrap: wrap; }
 @media (max-width: 480px) { .schedule.panel { padding: 16px; } .schedule .days { gap: 4px; } }
 .schedule .other-day label { white-space: nowrap; display: flex; align-items: center; gap: 12px; margin: 0; font-weight: 500; }
