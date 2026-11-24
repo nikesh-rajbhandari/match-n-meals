@@ -26,7 +26,7 @@ Opening hours and courts live in `lib/config.js`.
 
 ## Tests
 - `npm test`: money and password unit tests.
-- `npm run e2e`: one phone-size Playwright run of a counter day (book, water, pay, Taken, Sell Water, undo) against the
+- `npm run e2e`: one phone-size Playwright run of a counter day (book, water on In Progress, pay, Taken, add water on Payments and pay for it) against the
   running `npm run dev`. Local Docker database only (refuses otherwise); it creates and deletes only its own
   `e2e-staff` login and `E2E …` bookings.
 

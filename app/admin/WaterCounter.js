@@ -2,7 +2,7 @@
 import { useOptimistic } from 'react';
 import { useFormStatus } from 'react-dom';
 
-// Water counter on an In Progress card. The number changes the moment it's tapped (useOptimistic); the server action
+// Water counter on an In Progress card and on each Payments bill. The number changes the moment it's tapped (useOptimistic); the server action
 // (water in booking-actions.js) confirms it. If the server refuses, the page reloads with the real count and an error.
 // Buttons wait while a tap is saving, so `expect` (the count the server should still have) is always right.
 export default function WaterCounter({ action, back, bookingRef, count, name }) {

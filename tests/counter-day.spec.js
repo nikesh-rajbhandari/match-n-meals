@@ -26,7 +26,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(cleanup);
 
-test('book, water, pay, Taken, sell water, undo', async ({ page }) => {
+test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   page.on('dialog', (d) => d.accept()); // ConfirmButton asks with confirm()
   const [{ amount: water } = {}] = await sql`select amount from prices where item = 'water'`;
   test.skip(!water, 'set a water price on the Settings tab first');
@@ -85,16 +85,19 @@ test('book, water, pay, Taken, sell water, undo', async ({ page }) => {
     expect(await taken('Cash')).toBe(cash0 + 1500);
   });
 
-  await test.step('sell water, then undo', async () => {
-    await page.getByRole('button', { name: 'Sell Water' }).click();
-    await page.getByRole('button', { name: 'One bottle more' }).click();
-    await page.getByRole('button', { name: `Record Sale · Rs ${2 * water}` }).click();
-    await expect(notice).toContainText('Sold water × 2');
+  await test.step('add water to the booking on the Payments tab, then pay for it', async () => {
+    await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
+    const row = page.locator('.pay-row', { hasText: 'E2E Customer' });
+    await row.getByRole('button', { name: /Add a water bottle/ }).click();
+    await expect(notice).toContainText('1 bottle');
+    await row.getByRole('button', { name: /Add a water bottle/ }).click();
+    await expect(notice).toContainText('2 bottles');
+    await expect(row.locator('.status')).toHaveText('Part paid'); // paid for the court, the water is due
+    await row.getByRole('button', { name: 'Record Payment' }).click();
+    await page.getByRole('button', { name: 'Confirm Payment' }).click();
+    await expect(notice).toContainText(/Recorded Rs.\d/);
+    await expect(row.locator('.status')).toHaveText('Paid');
+    await page.goto('/admin?tab=payments');
     expect(await taken('Cash')).toBe(cash0 + 1500 + 2 * water);
-    const sale = page.locator('.sales li', { hasText: `${NAME}` }).last();
-    await sale.getByRole('button', { name: 'Undo' }).click();
-    await expect(notice).toContainText('Undid counter sale');
-    await expect(page.locator('.sales li.voided', { hasText: NAME }).last()).toBeVisible();
-    expect(await taken('Cash')).toBe(cash0 + 1500);
   });
 });

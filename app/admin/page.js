@@ -5,10 +5,7 @@ import { sql } from '@/lib/db';
 import { COURTS, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, hourNow, isDate, shortDay, stampFmt, weekOf } from '@/lib/dates';
 import { STATE } from '@/lib/money';
-import { getPrices } from '@/lib/prices';
-import { sellWater } from './payment-actions';
 import { cancel, move, addBooking, water, unblock } from './booking-actions';
-import SellWater from './SellWater';
 import WaterCounter from './WaterCounter';
 import Icon from '@/app/Icon';
 import { isAdmin, logIn, endSession, moneyFor } from '@/lib/admin';
@@ -124,13 +121,12 @@ export default async function Admin({ searchParams }) {
   const here = href(hour === null ? {} : { hour });
 
   // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance
-  const [playing, all, prices] = await Promise.all([
+  const [playing, all] = await Promise.all([
     sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours
         from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
         having ${hourNow()} = any(array_agg(hour)) order by court`
       .then((rows) => Promise.all(rows.map(async (b) => ({ ...b, money: await moneyFor(b.ref) })))),
     sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
-    getPrices(),
   ]);
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
   const gone = all.filter((b) => GONE[b.status]);
@@ -167,10 +163,7 @@ export default async function Admin({ searchParams }) {
     <section className="section admin">
       {head('bookings')}
 
-      <div className="h-row">
-        <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
-        <SellWater action={sellWater} back={here} price={prices.water} />
-      </div>
+      <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
       {playing.length === 0 ? (
         <p className="empty">No games on court right now.</p>
       ) : (

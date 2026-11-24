@@ -123,7 +123,7 @@ export async function addBooking(form) {
   redirect(backTo(form, msg, err));
 }
 
-// Water counter on the In Progress cards: + adds one bottle to the booking's bill at today's water price (a charge row),
+// Water counter on the In Progress cards and each bill on the Payments tab: + adds one bottle to the booking's bill at today's water price (a charge row),
 // − voids the latest one (kept, with who and when). `expect` is the count the card showed, so a double tap or another
 // device's tap is refused instead of counted twice.
 export async function water(form) {
@@ -135,6 +135,7 @@ export async function water(form) {
   let msg, err = true;
   if (!m) msg = 'That booking no longer exists';
   else if (add && !price) msg = 'Set the water price on the Settings tab first';
+  else if (add && !m.court) msg = `${bookingRef(m.ref)} is cancelled or a no-show, so water can’t be added`;
   else {
     // ponytail: count check and write are one statement, not locked; two taps in the same few ms could both land
     const [r] = await sql`with live as (select id from payments where ref = any(${m.refs}::int[]) and kind = 'charge' and voided_at is null),

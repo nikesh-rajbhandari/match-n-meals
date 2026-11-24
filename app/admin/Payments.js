@@ -3,7 +3,6 @@ import { sql } from '@/lib/db';
 import { COURTS, TZ, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, isDate, addDays, dayLabel, shortDay, stampFmt } from '@/lib/dates';
 import { summarize, STATE } from '@/lib/money';
-import { getPrices } from '@/lib/prices';
 import { bs, billKey } from '@/lib/admin';
 import Icon from '@/app/Icon';
 import ConfirmButton from './ConfirmButton';
@@ -11,8 +10,9 @@ import Popup from './Popup';
 import DayPicker from './DayPicker';
 import PaymentForm from './PaymentForm';
 import History from './History';
-import { recordPayment, unconfirmPayment, refund, undoRefund, cancelBill, markNoShow, undoNoShow, sellWater, undoSale } from './payment-actions';
-import SellWater from './SellWater';
+import { recordPayment, unconfirmPayment, refund, undoRefund, cancelBill, markNoShow, undoNoShow } from './payment-actions';
+import { water } from './booking-actions';
+import WaterCounter from './WaterCounter';
 
 const KIND = { payment: 'Payment', discount: 'Discount', refund: 'Refund' };
 const METHOD = { cash: 'Cash', qr: 'QR' };
@@ -88,26 +88,15 @@ export default async function Payments({ q, owner }) {
   }).filter((b) => b.m.state !== 'cancelled'); // cancelled with no money left on it: nothing to track
 
   // Taken = the cash drawer and QR account: money in (payments) minus money out (refunds) on these days, by the day it
-  // happened (not the booking date), for any booking or counter sale, by method and by who took / handed it. Undone rows
+  // happened (not the booking date), for any booking, by method and by who took / handed it. Undone rows
   // never moved money. The court filter doesn't apply: the drawer holds both courts' money. Per-staff table: owners only.
-  // Counter sales: water for people with no booking (sellWater); codes with payments rows but no bookings row.
-  const [moved, sales, waterPrice] = await Promise.all([
-    sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
-        from payments where kind in ('payment', 'refund') and voided_at is null
-          and (created_at at time zone ${TZ})::date between ${start} and ${end}
-        group by 1, 2`,
-    court !== 'all' ? [] : sql`select ref, min(created_at) as at, min(created_by) as who, min(method) as method,
-          count(*) filter (where kind = 'charge')::int as bottles, coalesce(sum(amount) filter (where kind = 'charge'), 0)::int as water,
-          bool_and(voided_at is not null) as undone, max(voided_by) as voided_by
-        from payments p where (created_at at time zone ${TZ})::date between ${start} and ${end}
-          and not exists (select 1 from bookings b where coalesce(b.ref, b.id) = p.ref)
-        group by ref order by at`,
-    getPrices().then((p) => p.water),
-  ]);
+  const moved = await sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
+    from payments where kind in ('payment', 'refund') and voided_at is null
+      and (created_at at time zone ${TZ})::date between ${start} and ${end}
+    group by 1, 2`;
   const byStaff = moved.reduce((o, r) => ((o[r.who] ??= { cash: 0, qr: 0 })[r.method] += r.amount, o), {});
   const drawer = moved.reduce((t, r) => ({ ...t, [r.method]: t[r.method] + r.amount }), { cash: 0, qr: 0 });
   const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
-  const sold = sales.filter((s) => !s.undone);
   const sum = (f) => all.reduce((s, b) => s + f(b.m), 0);
   const held = sum((m) => m.held);
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
@@ -154,7 +143,7 @@ export default async function Payments({ q, owner }) {
 
       <dl className="pay-totals">
         <div><dt>Billed</dt><dd>{rs(sum((m) => m.total))}</dd></div>
-        <div><dt>Water</dt><dd>{rs(sum((m) => m.water) + sold.reduce((s, x) => s + x.water, 0))} <small className="muted">{sum((m) => m.bottles) + sold.reduce((s, x) => s + x.bottles, 0)} bottles</small></dd></div>
+        <div><dt>Water</dt><dd>{rs(sum((m) => m.water))} <small className="muted">{sum((m) => m.bottles)} bottles</small></dd></div>
         <div><dt>Discounts</dt><dd>{rs(sum((m) => m.discount))}</dd></div>
         <div><dt>Collected</dt><dd>{rs(sum((m) => m.paid))}</dd></div>
 
@@ -163,7 +152,7 @@ export default async function Payments({ q, owner }) {
       </dl>
       <p className="muted pay-basis">
         Billed to To collect: bookings {period === 'day' ? 'on this day' : `in this ${period}`}{court !== 'all' && `, ${COURTS[court]}`}.
-        Taken: money that came in (or was refunded) on {period === 'day' ? 'this day' : `these days`}, for any booking, both courts and counter sales. That’s what the drawer and QR account should show.
+        Taken: money that came in (or was refunded) on {period === 'day' ? 'this day' : `these days`}, for any booking on either court. That’s what the drawer and QR account should show.
       </p>
 
       {taken.length > 0 && (
@@ -214,6 +203,8 @@ export default async function Payments({ q, owner }) {
                   </span>
                 </div>
                 <div className="pay-money">
+                  {/* add water to the booking any time (during or after the game); it's due with the rest of the bill */}
+                  {(m.court > 0 || m.bottles > 0) && <WaterCounter action={water} back={backFor(b.ref)} bookingRef={b.ref} count={m.bottles} name={b.name} />}
                   <span className={`status ${m.state}`}>{STATE[m.state]}{m.state === 'held' && ` · ${rs(m.held)} held`}</span>
                   {m.total > 0 && (m.due > 0 ? (
                     <Popup className="btn small" label="Record Payment" title="Record Payment">
@@ -299,36 +290,6 @@ export default async function Payments({ q, owner }) {
             );
           })}
         </ul>
-      )}
-
-      {court === 'all' && (
-        <section id="sales" aria-labelledby="sales-h">
-          <div className="h-row">
-            <h2 id="sales-h" className="admin-h">Counter Sales</h2>
-            <SellWater action={sellWater} back={`${href({})}#sales`} price={waterPrice} />
-          </div>
-          {sales.length === 0 ? (
-            <p className="empty">No water sold at the counter {period === 'day' ? 'on this day' : `in this ${period}`}.</p>
-          ) : (
-            <ul className="gone sales">
-              {sales.map((x) => (
-                <li key={x.ref} className={x.undone ? 'voided' : undefined}>
-                  <strong>{stampFmt.format(new Date(x.at)).replace(/^.*, /, period === 'day' ? '' : '$&')}</strong>
-                  <span className="clip">
-                    <span className="what">Water × {x.bottles} · {rs(x.water)} {METHOD[x.method]}</span>
-                    <small className="muted"> · {x.who}{x.undone && ` · undone${x.voided_by ? ` by ${x.voided_by}` : ''}`}</small>
-                  </span>
-                  {!x.undone && (
-                    <form action={undoSale}>
-                      <input type="hidden" name="back" value={`${href({})}#sales`} /><input type="hidden" name="ref" value={x.ref} />
-                      <ConfirmButton className="btn small ghost danger" message={`Undo the ${rs(x.water)} water sale (${bookingRef(x.ref)})? It stays listed, crossed out.`}>Undo</ConfirmButton>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       )}
     </>
   );

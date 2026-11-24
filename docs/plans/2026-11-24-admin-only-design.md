@@ -24,7 +24,7 @@ the engineering risks found in review (hand-run migrations, a slow bill lookup, 
 | What to do with the public site | Remove it. Every booking is made by staff and approved straight away. |
 | Push notifications | Keep. They tell other staff phones about counter bookings. |
 | Discounts | Court price only, never water. |
-| Water sales without a booking | Yes, as paid-on-the-spot counter sales. |
+| Water sales without a booking | Built as counter sales, then replaced (2026-11-24): water is always added to a booking, from In Progress or from its bill on the Payments tab. |
 | Main device | Phone, installed PWA (standalone, portrait). The desktop browser is rare. |
 
 ## Target shape
@@ -81,15 +81,13 @@ off". This frees their slots. `pending` stays allowed in the status check so old
 - `collectedBy` (which takes refunds off the original payer) is replaced by a by-day, by-staff sum.
   `lib/money.test.mjs` is updated to match.
 
-### B. Water sales for people who aren't playing
-- A **Sell Water** popup takes a number of bottles and Cash / QR. It's on the Bookings tab next to In Progress and on
-  the Payments tab.
-- One SQL statement takes a new code from the bookings id sequence (`MNM-…`), inserts N `charge` rows at the current
-  water price, and inserts one `payment` row for the total. There is no booking row.
-- The Payments tab gets a **Counter sales** list for the period (time, bottles, amount, method, staff, **Undo**).
-  Undo voids the sale's rows, which stay crossed out. Counter sales count in the Water and Taken totals.
-- If no water price is set, Sell Water is refused with a message pointing to the Settings tab.
-- Not included: unpaid counter sales and items other than water.
+### B. Water on any booking from the Payments tab
+*Revised after build: replaces the counter-sales design.*
+- Each bill on the Payments tab has the same water counter as the In Progress cards (−, count, +), for any booking on
+  any date: during the game, after it, or while paying.
+- Water adds to the bill. A bill already paid in full becomes Part paid, and Record Payment collects the rest.
+- Water can't be added to a cancelled or no-show booking. Discounts still apply to the court price only.
+- There are no water sales without a booking.
 
 ## Part 3: Engineering clean-up
 
@@ -116,8 +114,8 @@ become public endpoints.
 
 ### D. One end-to-end test
 - Playwright as a dev dependency, at phone size (390×844), against the local dev server.
-- Flow: log in → counter walk-in named `E2E …` → water +1 → Record Payment (cash) → Taken (cash) went up →
-  Sell Water → Undo → delete only `E2E` rows and the test's session.
+- Flow: log in → counter walk-in named `E2E …` → water + / − on In Progress → Record Payment (cash) → Taken (cash)
+  went up → add water on the Payments bill → pay the rest → delete only `E2E` rows and the test login.
 - Runs only when asked, because the local database is shared with the developer's own dev server.
 
 **Not included:** error monitoring. Vercel logs are enough for one venue. Revisit if failures go unnoticed.
@@ -140,7 +138,7 @@ become public endpoints.
    - The loading screen says "Waking up…" while Neon starts.
 4. **Manifest**
    - `scope: "/"` with `start_url: "/admin"`, so old links open inside the app.
-   - Long-press shortcuts: Sell Water and Payments today (Android).
+   - Long-press shortcut: Payments today (Android).
 5. **Checks**
    - Run the `web-design-guidelines` audit.
    - Before and after screenshots at 390×844 in standalone mode, light and dark.
@@ -153,7 +151,7 @@ Each step is a separate commit that can be reviewed and deployed on its own.
 
 1. **3A** Migrations (everything after it needs migrations).
 2. **Part 1** Remove the public site.
-3. **Part 2** Cash drawer and Sell Water.
+3. **Part 2** Cash drawer and water on bills.
 4. **3B–D** Faster `moneyFor`, split `page.js`, end-to-end test.
 5. **Part 4** Phone-first PWA.
 

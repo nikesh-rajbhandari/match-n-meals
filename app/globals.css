@@ -203,10 +203,7 @@ input, select { font-size: 16px; } /* never smaller: iPhones zoom into inputs un
 .water span { display: grid; min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
 .water small { color: var(--muted); font-size: .72rem; }
 .water input { width: 4.5em; margin: 0; text-align: center; font-variant-numeric: tabular-nums; }
-.h-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 32px 0 12px; }
-.h-row .admin-h { margin: 0 auto 0 0; }
 .pay-totals.taken { margin-top: 0; }
-.sales .voided .what { text-decoration: line-through; color: var(--muted); }
 .request-who .wa { color: var(--accent); font-weight: 600; }
 .age { color: var(--muted); font-size: .8rem; }
 .wa-btn { width: 100%; margin-top: 10px; }
