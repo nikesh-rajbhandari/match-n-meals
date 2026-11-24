@@ -6,17 +6,20 @@ import PasswordInput from './PasswordInput';
 import SubmitButton from './SubmitButton';
 import { addStaff, editStaff, changeStaff, setPrices } from './staff-actions';
 import { ITEMS } from '@/lib/prices';
+import { rs } from '@/lib/config';
 
-// Owners only (page.js checks), the Settings tab: who can log in to the admin, and add / edit / disable them; and prices.
-// Staff list on the left, Prices and Add Staff on the right.
-export default async function Staff({ me }) {
+// Owners only (page.js checks), the Settings tab: prices, and who can log in to the admin (add / edit / disable them).
+// Each section folds to one line; ?open=prices|staff|add opens one (every form posts back to its own section).
+export default async function Staff({ me, open }) {
   const prices = Object.fromEntries((await sql`select * from prices`).map((p) => [p.item, p]));
   const staff = await sql`select id, username, name, role, env_owner, active, created_at, coalesce(locked_until > now(), false) as locked
     from admins order by active desc, role, lower(name)`;
-  const Back = () => <input type="hidden" name="back" value="/admin?tab=staff" />;
+  const Back = ({ to }) => <input type="hidden" name="back" value={`/admin?tab=staff&open=${to}`} />;
+  const rsPer = (k) => (prices[k] ? `${rs(prices[k].amount)}${ITEMS[k].unit === 'bottle' ? ' / bottle' : ''}` : 'not set');
+  const off = staff.filter((a) => !a.active).length;
   const Change = ({ a, set, label, confirm, danger }) => (
     <form action={changeStaff}>
-      <Back /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="set" value={set} />
+      <Back to="staff" /><input type="hidden" name="id" value={a.id} /><input type="hidden" name="set" value={set} />
       {confirm ? <ConfirmButton className={`btn small ghost${danger ? ' danger' : ''}`} message={confirm}>{label}</ConfirmButton>
         : <button className="btn small ghost">{label}</button>}
     </form>
@@ -41,9 +44,34 @@ export default async function Staff({ me }) {
   );
 
   return (
-    <div className="staff-grid">
-      <section aria-labelledby="staff-h">
-        <h2 id="staff-h" className="admin-h">Staff</h2>
+    <div className="fold-list">
+      <details className="fold-sec" open={open === 'prices'}>
+        <summary className="fold-sum">
+          <h2 className="admin-h">Prices</h2>
+          <span className="muted">{Object.keys(ITEMS).map((k) => `${ITEMS[k].label} ${rsPer(k)}`).join(' · ')}</span>
+        </summary>
+        <form action={setPrices} className="form" autoComplete="off">
+          <Back to="prices" />
+          {Object.entries(ITEMS).map(([k, { label, unit }]) => (
+            <div key={k}>
+              <label htmlFor={`p-${k}`}>{label} <span className="muted">· Rs per {unit}</span></label>
+              <input id={`p-${k}`} name={k} required inputMode="numeric" spellCheck={false} placeholder={unit === 'hour' ? 'e.g. 1500…' : 'e.g. 50…'}
+                defaultValue={prices[k]?.amount ?? ''} aria-describedby={prices[k]?.updated_by ? `p-${k}-hint` : undefined} />
+              {prices[k]?.updated_by && <small id={`p-${k}-hint`} className="muted hint">
+                Changed {stampFmt.format(new Date(prices[k].updated_at))} by {prices[k].updated_by}
+              </small>}
+            </div>
+          ))}
+          <small className="muted hint">New prices apply to new bookings and water from now on. Existing bookings keep the price they were made at.</small>
+          <SubmitButton className="btn" pendingLabel="Saving…">Save Prices</SubmitButton>
+        </form>
+      </details>
+
+      <details className="fold-sec" open={open === 'staff'}>
+        <summary className="fold-sum">
+          <h2 className="admin-h">Staff</h2>
+          <span className="muted">{staff.length - off} active{off > 0 && ` · ${off} disabled`}</span>
+        </summary>
         <ul className="requests">
           {staff.map((a) => (
             <li key={a.id} className="request staff-row">
@@ -61,7 +89,7 @@ export default async function Staff({ me }) {
                 {a.env_owner ? <small className="muted">Permanent owner, set by ADMIN_USERNAME and ADMIN_PASSWORD in the environment settings.</small> : (
                   <Popup className="btn small ghost" label="Edit" title="Edit Staff">
                     <form action={editStaff} className="form" autoComplete="off">
-                      <Back /><input type="hidden" name="id" value={a.id} />
+                      <Back to="staff" /><input type="hidden" name="id" value={a.id} />
                       <Fields p={`e${a.id}`} a={a} />
                       <SubmitButton className="btn" pendingLabel="Saving…">Save Changes</SubmitButton>
                     </form>
@@ -77,32 +105,15 @@ export default async function Staff({ me }) {
             </li>
           ))}
         </ul>
-      </section>
+      </details>
 
-      <div>
-      <section aria-labelledby="prices-h">
-        <h2 id="prices-h" className="admin-h">Prices</h2>
-        <form action={setPrices} className="panel form" autoComplete="off">
-          <Back />
-          {Object.entries(ITEMS).map(([k, { label, unit }]) => (
-            <div key={k}>
-              <label htmlFor={`p-${k}`}>{label} <span className="muted">· Rs per {unit}</span></label>
-              <input id={`p-${k}`} name={k} required inputMode="numeric" spellCheck={false} placeholder={unit === 'hour' ? 'e.g. 1500…' : 'e.g. 50…'}
-                defaultValue={prices[k]?.amount ?? ''} aria-describedby={prices[k]?.updated_by ? `p-${k}-hint` : undefined} />
-              {prices[k]?.updated_by && <small id={`p-${k}-hint`} className="muted hint">
-                Changed {stampFmt.format(new Date(prices[k].updated_at))} by {prices[k].updated_by}
-              </small>}
-            </div>
-          ))}
-          <small className="muted hint">New prices apply to new bookings and water from now on. Existing bookings keep the price they were made at.</small>
-          <SubmitButton className="btn" pendingLabel="Saving…">Save Prices</SubmitButton>
-        </form>
-      </section>
-
-      <section aria-labelledby="add-h">
-        <h2 id="add-h" className="admin-h">Add Staff</h2>
-        <form action={addStaff} className="panel form" autoComplete="off">
-          <Back />
+      <details className="fold-sec" open={open === 'add'}>
+        <summary className="fold-sum">
+          <h2 className="admin-h">Add Staff</h2>
+          <span className="muted">New login for someone at the counter</span>
+        </summary>
+        <form action={addStaff} className="form" autoComplete="off">
+          <Back to="add" />
           <Fields p="s" />
           <label htmlFor="s-role">Role</label>
           <select id="s-role" name="role" defaultValue="staff">
@@ -111,8 +122,7 @@ export default async function Staff({ me }) {
           </select>
           <SubmitButton className="btn" pendingLabel="Adding…">Add Staff</SubmitButton>
         </form>
-      </section>
-      </div>
+      </details>
     </div>
   );
 }

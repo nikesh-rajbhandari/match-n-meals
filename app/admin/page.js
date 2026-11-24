@@ -109,7 +109,7 @@ export default async function Admin({ searchParams }) {
       {(q.msg || q.err) && <Notice key={q.msg || q.err} text={q.msg || q.err} error={!!q.err} />}
     </>
   );
-  if (q.tab === 'staff' && me.role === 'owner') return <section className="section admin">{head('staff')}<Staff me={me} /></section>;
+  if (q.tab === 'staff' && me.role === 'owner') return <section className="section admin">{head('staff')}<Staff me={me} open={q.open} /></section>;
   if (q.tab === 'payments') return <section className="section admin">{head('payments')}<Payments q={q} owner={me.role === 'owner'} /></section>;
 
   // view state lives in the URL: ?court=&date=&hour=

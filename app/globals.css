@@ -285,8 +285,6 @@ input, select { font-size: 16px; } /* never smaller: iPhones zoom into inputs un
 .gone a { color: inherit; }
 .admin-h small { font-size: .9rem; font-weight: 400; }
 @media (max-width: 560px) { .gone li { grid-template-columns: 5em minmax(0, 1fr); } .gone li small { grid-column: 2; } }
-.staff-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
-@media (max-width: 900px) { .staff-grid { grid-template-columns: minmax(0, 1fr); } }
 .staff-row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; }
 .staff-badges { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
 .staff-row .actions { grid-column: 1 / -1; flex-wrap: wrap; }
@@ -415,3 +413,17 @@ details[open] > .pay-sum::after { transform: rotate(-135deg); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .pay-more { margin: 0 0 12px; font-size: .9rem; font-weight: 600; }
 .pay-more a { color: var(--accent); text-decoration: none; }
+/* Settings: sections fold to one line (heading + summary), like the Payments bills */
+.fold-list { display: grid; gap: 12px; }
+.fold-sec { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.fold-sum { display: grid; grid-template-columns: minmax(0, 1fr) 14px; gap: 2px 12px; align-items: center; padding: 14px 16px;
+  list-style: none; cursor: pointer; border-radius: 16px; }
+.fold-sum::-webkit-details-marker { display: none; }
+.fold-sum .admin-h { margin: 0; font-size: 1.1rem; }
+.fold-sum > .muted { grid-column: 1; font-size: .85rem; }
+.fold-sum::after { content: ""; grid-column: 2; grid-row: 1 / span 2; width: 8px; height: 8px; border: solid var(--muted);
+  border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; justify-self: center; }
+details[open] > .fold-sum::after { transform: rotate(-135deg); }
+.fold-sum:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fold-sec > :not(summary) { margin: 0 16px 16px; }
+
