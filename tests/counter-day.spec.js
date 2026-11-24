@@ -1,0 +1,98 @@
+import { test, expect } from '@playwright/test';
+import { sql } from '../lib/db.js';
+import { hashPassword } from '../lib/password.js';
+import { hours } from '../lib/config.js';
+import { today, hourNow } from '../lib/dates.js';
+
+// A counter day, end to end. Touches only its own rows: staff `e2e-staff` ("E2E Staff") and bookings named "E2E …",
+// removed before and after (the local database is shared with the developer's own dev server).
+const USER = 'e2e-staff', NAME = 'E2E Staff', PASS = `e2e-${Math.random().toString(36).slice(2)}-pass`;
+const DAY = '2030-01-07'; // far future, so the booking never clashes with real ones
+const rupees = (t) => Number(t.replace(/[^\d-]/g, ''));
+
+async function cleanup() {
+  const refs = (await sql`select ref from payments where created_by = ${NAME}
+    union select coalesce(ref, id) from bookings where name like 'E2E %'`).map((r) => r.ref);
+  await sql`delete from payments where ref = any(${refs}::int[])`;
+  await sql`delete from activity where ref = any(${refs}::int[])`;
+  await sql`delete from bookings where name like 'E2E %'`;
+  await sql`delete from admins where username = ${USER}`; // its sessions go with it (on delete cascade)
+}
+test.beforeAll(async () => {
+  await cleanup();
+  await sql`insert into admins (username, name, password, role) values (${USER}, ${NAME}, ${hashPassword(PASS)}, 'staff')`;
+});
+test.afterAll(cleanup);
+
+test('book, water, pay, Taken, sell water, undo', async ({ page }) => {
+  page.on('dialog', (d) => d.accept()); // ConfirmButton asks with confirm()
+  const [{ amount: water } = {}] = await sql`select amount from prices where item = 'water'`;
+  test.skip(!water, 'set a water price on the Settings tab first');
+  const notice = page.locator('.notice');
+  const taken = async (label) => rupees(await page.locator('.pay-totals.taken div', { hasText: label }).locator('dd').innerText());
+
+  await test.step('log in', async () => {
+    await page.goto('/admin');
+    await page.locator('#username').fill(USER);
+    await page.locator('#password').fill(PASS);
+    await page.getByRole('button', { name: 'Log In' }).click();
+    await expect(page.getByRole('heading', { name: /In Progress/ })).toBeVisible();
+  });
+
+  await test.step('book a walk-in', async () => {
+    await page.goto(`/admin?court=pickleball&date=${DAY}`);
+    await page.getByLabel('Name', { exact: true }).fill('E2E Customer');
+    await page.getByLabel('Phone').fill('9800000000');
+    await page.getByRole('checkbox', { name: '7 - 8 AM' }).check();
+    await page.getByRole('button', { name: 'Add Booking (1 hour)' }).click();
+    await expect(notice).toContainText('Booked E2E Customer');
+  });
+
+  await test.step('water counter on In Progress (only when a court is free this hour)', async () => {
+    const h = hourNow(), t = today();
+    const free = hours().includes(h) && (await sql`select c from unnest(array['pickleball', 'basketball']) c
+      where not exists (select 1 from bookings where court = c and date = ${t} and hour = ${h} and status in ('approved', 'blocked', 'pending'))`)[0]?.c;
+    if (!free) return test.info().annotations.push({ type: 'skipped step', description: 'no court free this hour: water counter not checked' });
+    await page.goto(`/admin?court=${free}&date=${t}`);
+    await page.getByLabel('Name', { exact: true }).fill('E2E Player');
+    await page.getByLabel('Phone').fill('9800000001');
+    await page.locator('.hour-picks input[type=checkbox]').first().check(); // the first free chip is this hour
+    await page.getByRole('button', { name: /Add Booking/ }).click();
+    const card = page.locator('.request', { hasText: 'E2E Player' });
+    await card.getByRole('button', { name: /Add a water bottle/ }).click();
+    await expect(notice).toContainText('1 bottle');
+    await expect(card.locator('.water b')).toHaveText('1');
+    await card.getByRole('button', { name: /Remove a water bottle/ }).click();
+    await expect(card.locator('.water b')).toHaveText('0');
+  });
+
+  await page.goto('/admin?tab=payments');
+  const cash0 = await taken('Cash');
+
+  await test.step('record the booking’s payment', async () => {
+    await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
+    const row = page.locator('.pay-row', { hasText: 'E2E Customer' });
+    await row.getByRole('button', { name: 'Record Payment' }).click();
+    await page.getByRole('button', { name: 'Confirm Payment' }).click();
+    await expect(notice).toContainText('Paid in full');
+    await expect(page.locator('.pay-row', { hasText: 'E2E Customer' }).locator('.status')).toHaveText('Paid');
+  });
+
+  await test.step('Taken counts it today, not on the booking date', async () => {
+    await page.goto('/admin?tab=payments');
+    expect(await taken('Cash')).toBe(cash0 + 1500);
+  });
+
+  await test.step('sell water, then undo', async () => {
+    await page.getByRole('button', { name: 'Sell Water' }).click();
+    await page.getByRole('button', { name: 'One bottle more' }).click();
+    await page.getByRole('button', { name: `Record Sale · Rs ${2 * water}` }).click();
+    await expect(notice).toContainText('Sold water × 2');
+    expect(await taken('Cash')).toBe(cash0 + 1500 + 2 * water);
+    const sale = page.locator('.sales li', { hasText: `${NAME}` }).last();
+    await sale.getByRole('button', { name: 'Undo' }).click();
+    await expect(notice).toContainText('Undid counter sale');
+    await expect(page.locator('.sales li.voided', { hasText: NAME }).last()).toBeVisible();
+    expect(await taken('Cash')).toBe(cash0 + 1500);
+  });
+});

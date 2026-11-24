@@ -10,7 +10,8 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && npm run db:up",
     "migrate": "node --env-file=.env.local scripts/migrate.mjs",
-    "test": "node --test lib/"
+    "test": "node --test lib/",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
@@ -20,5 +21,8 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
   }
 }

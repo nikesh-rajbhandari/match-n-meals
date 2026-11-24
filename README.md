@@ -24,6 +24,12 @@ Opening hours and courts live in `lib/config.js`.
 3. `npm install`, then `DB_ENV=production npm run migrate` to create the tables in Neon, then `npm run dev` → http://localhost:3000.
    For a local database instead: add `DB_ENV=local` to `.env.local` and run `npm run db:up` (Docker; applies the migrations too).
 
+## Tests
+- `npm test`: money and password unit tests.
+- `npm run e2e`: one phone-size Playwright run of a counter day (book, water, pay, Taken, Sell Water, undo) against the
+  running `npm run dev`. Local Docker database only (refuses otherwise); it creates and deletes only its own
+  `e2e-staff` login and `E2E …` bookings.
+
 ## Database changes
 Every schema change is a new file in `migrations/` (`004-what-it-does.sql`; plain SQL, statements end with `;` at the end of a
 line). `npm run migrate` applies the files a database hasn't had yet, each in one transaction, and records them in

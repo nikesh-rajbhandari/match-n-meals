@@ -3,3 +3,7 @@ node_modules
 .env*
 .vercel
 .neon
+
+# playwright
+/test-results/
+/playwright-report/
