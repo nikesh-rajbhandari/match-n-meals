@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { COURTS, TZ, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, isDate, addDays, dayLabel, shortDay, stampFmt } from '@/lib/dates';
-import { summarize, STATE } from '@/lib/money';
+import { summarize, totals, discountOf, STATE } from '@/lib/money';
 import { bs, billKey } from '@/lib/admin';
 import Icon from '@/app/Icon';
 import ConfirmButton from './ConfirmButton';
@@ -156,8 +156,7 @@ export default async function Payments({ q, owner }) {
     return { ...b, entries: mine, history: acts.filter((a) => b.refs.includes(a.ref)), m: summarize(b, mine) };
   }).filter((b) => b.m.state !== 'cancelled'); // cancelled with no money left on it: nothing to track
 
-  const sum = (f) => all.reduce((s, b) => s + f(b.m), 0);
-  const held = sum((m) => m.held);
+  const tot = totals(all.map((b) => b.m)); // the boxes; billed - discounts - paid = to collect - owe back (see totals)
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
   const backFor = (ref) => `${href({ open: ref })}#pay-${ref}`; // after an action, land back on the row, opened
   const opened = Number(q.open); // ?open=<bill ref>: that bill starts expanded
@@ -181,16 +180,17 @@ export default async function Payments({ q, owner }) {
       </nav>
 
       <dl className="pay-totals">
-        <div><dt>Billed</dt><dd>{rs(sum((m) => m.total))}</dd></div>
-        <div><dt>Water</dt><dd>{rs(sum((m) => m.water))} <small className="muted">{sum((m) => m.bottles)} bottles</small></dd></div>
-        <div><dt>Discounts</dt><dd>{rs(sum((m) => m.discount))}</dd></div>
-        <div><dt>Collected</dt><dd>{rs(sum((m) => m.paid))}</dd></div>
-
-        <div><dt>To collect</dt><dd>{rs(sum((m) => Math.max(0, m.due)))}</dd></div>
-        {held > 0 && <div className="held"><dt>Held from cancellations</dt><dd>{rs(held)}</dd></div>}
+        <div><dt>Billed</dt><dd>{rs(tot.billed)} {tot.water > 0 && <small className="muted">incl. water {rs(tot.water)} · {tot.bottles} bottles</small>}</dd></div>
+        <div><dt>Discounts</dt><dd>−{rs(tot.discounts)}</dd></div>
+        <div><dt>Paid</dt><dd>−{rs(tot.paid)}</dd></div>
+        <div><dt>To collect</dt><dd>{rs(tot.toCollect)}</dd></div>
+        {tot.oweBack > 0 && <div className="held"><dt>Owe back</dt><dd>{rs(tot.oweBack)}</dd></div>}
+        {tot.kept > 0 && <div><dt>Kept from no-shows</dt><dd>{rs(tot.kept)}</dd></div>}
+        {tot.held > 0 && <div className="held"><dt>Held from cancellations</dt><dd>{rs(tot.held)}</dd></div>}
       </dl>
       <p className="muted pay-basis">
-        Billed to To collect: bookings {period === 'day' ? 'on this day' : `in this ${period}`}{court !== 'all' && `, ${COURTS[court]}`}.
+        Bookings {period === 'day' ? 'on this day' : `in this ${period}`}{court !== 'all' && `, ${COURTS[court]}`}: Billed − Discounts − Paid = To collect{tot.oweBack > 0 && ' − Owe back'}.
+        Money on no-shows and cancelled bookings is counted apart.
         Taken: money that came in (or was refunded) on {period === 'day' ? 'this day' : `these days`}, for any booking on either court. That’s what the drawer and QR account should show.
       </p>
 
@@ -300,7 +300,7 @@ export default async function Payments({ q, owner }) {
                           {{ discount: 'Replaced', refund: 'Undone' }[e.kind] ?? 'Unconfirmed'}{e.voided_by && ` by ${e.voided_by}`}, {stampFmt.format(new Date(e.voided_at))}
                         </small>}
                       </span>
-                      <b>{e.voided_at ? <s>{rs(e.amount)}</s> : `${e.kind === 'discount' ? '−' : ''}${rs(e.amount)}`}</b>
+                      <b>{e.voided_at ? <s>{rs(e.amount)}</s> : e.kind === 'discount' ? `−${rs(discountOf(e, m.court))}` : rs(e.amount)}</b>
                     </li>
                   ))}
                   <li className="payable">
