@@ -1,8 +1,19 @@
-// Admin PWA service worker (registered with scope /admin). Only handles push; no offline caching.
+// Admin PWA service worker (registered with scope /admin by Refresher.js on every admin page). Push notifications, and an
+// offline page when a page load fails for lack of a connection. Nothing else is cached: staff always see live data.
+const CACHE = 'mnm-offline-v1', OFFLINE = '/offline.html';
 
 // Take over right away (also on updates), so open admin windows are controlled and can be navigated from a notification tap.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((c) => c.add(OFFLINE)).then(() => self.skipWaiting())));
+self.addEventListener('activate', (event) => event.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+
+// page loads only (not data or assets): network first, the offline page if there's no network at all
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode !== 'navigate') return;
+  event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE)));
+});
 
 self.addEventListener('push', (event) => {
   const data = event.data ? event.data.json() : {};

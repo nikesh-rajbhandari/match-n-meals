@@ -139,6 +139,11 @@ export default async function Payments({ q, owner }) {
         )}
       </div>
 
+      <dl className="pay-totals taken">
+        <div><dt>Taken · Cash</dt><dd>{rs(drawer.cash)}</dd></div>
+        <div><dt>Taken · QR</dt><dd>{rs(drawer.qr)}</dd></div>
+      </dl>
+
       <nav className="seg three pay-court" aria-label="Court">
         {Object.entries({ all: 'All Courts', ...COURTS }).map(([k, l]) => (
           <Link key={k} href={href({ court: k })} aria-current={court === k ? 'page' : undefined}>
@@ -149,16 +154,12 @@ export default async function Payments({ q, owner }) {
 
       <dl className="pay-totals">
         <div><dt>Billed</dt><dd>{rs(sum((m) => m.total))}</dd></div>
-        <div><dt>Water</dt><dd>{rs(sum((m) => m.water) + sold.reduce((s, x) => s + x.water, 0))} <small className="muted">· {sum((m) => m.bottles) + sold.reduce((s, x) => s + x.bottles, 0)} bottles</small></dd></div>
+        <div><dt>Water</dt><dd>{rs(sum((m) => m.water) + sold.reduce((s, x) => s + x.water, 0))} <small className="muted">{sum((m) => m.bottles) + sold.reduce((s, x) => s + x.bottles, 0)} bottles</small></dd></div>
         <div><dt>Discounts</dt><dd>{rs(sum((m) => m.discount))}</dd></div>
         <div><dt>Collected</dt><dd>{rs(sum((m) => m.paid))}</dd></div>
 
         <div><dt>To collect</dt><dd>{rs(sum((m) => Math.max(0, m.due)))}</dd></div>
         {held > 0 && <div className="held"><dt>Held from cancellations</dt><dd>{rs(held)}</dd></div>}
-      </dl>
-      <dl className="pay-totals taken">
-        <div><dt>Taken · Cash</dt><dd>{rs(drawer.cash)}</dd></div>
-        <div><dt>Taken · QR</dt><dd>{rs(drawer.qr)}</dd></div>
       </dl>
       <p className="muted pay-basis">
         Billed to To collect: bookings {period === 'day' ? 'on this day' : `in this ${period}`}{court !== 'all' && `, ${COURTS[court]}`}.

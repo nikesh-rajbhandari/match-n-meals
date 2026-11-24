@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { sql } from '../lib/db.js';
+import { sql, local } from '../lib/db.js';
 import { hashPassword } from '../lib/password.js';
 import { hours } from '../lib/config.js';
 import { today, hourNow } from '../lib/dates.js';
@@ -9,6 +9,8 @@ import { today, hourNow } from '../lib/dates.js';
 const USER = 'e2e-staff', NAME = 'E2E Staff', PASS = `e2e-${Math.random().toString(36).slice(2)}-pass`;
 const DAY = '2030-01-07'; // far future, so the booking never clashes with real ones
 const rupees = (t) => Number(t.replace(/[^\d-]/g, ''));
+
+if (!local) throw new Error('lib/db.js is not pointed at the local Docker database: refusing to create or delete test rows');
 
 async function cleanup() {
   const refs = (await sql`select ref from payments where created_by = ${NAME}

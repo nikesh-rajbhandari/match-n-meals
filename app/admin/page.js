@@ -9,6 +9,7 @@ import { getPrices } from '@/lib/prices';
 import { sellWater } from './payment-actions';
 import { cancel, move, addBooking, water, unblock } from './booking-actions';
 import SellWater from './SellWater';
+import WaterCounter from './WaterCounter';
 import Icon from '@/app/Icon';
 import { isAdmin, logIn, endSession, moneyFor } from '@/lib/admin';
 import Payments from './Payments';
@@ -72,7 +73,7 @@ export default async function Admin({ searchParams }) {
     return (
       <section className="section login">
         <div className="panel">
-          <h1>Admin</h1>
+          <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <form action={login} className="form">
             {/* autoFocus: the first field of the only form on the page */}
             <label htmlFor="username">Username</label>
@@ -92,7 +93,7 @@ export default async function Admin({ searchParams }) {
     <>
       <div className="admin-head">
         <div className="who">
-          <h1>Admin</h1>
+          <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <small className="muted clip">Logged in as {me.name}</small>
         </div>
         <div className="admin-tools">
@@ -189,12 +190,7 @@ export default async function Admin({ searchParams }) {
                 </small>}
               </div>
               {b.money && (
-                <form action={water} className="water">
-                  <Back /><input type="hidden" name="ref" value={b.ref} /><input type="hidden" name="expect" value={b.money.bottles} />
-                  <button className="icon-btn" name="delta" value="-1" disabled={!b.money.bottles} aria-label={`Remove a water bottle from ${b.name}`}>−</button>
-                  <span aria-live="polite"><small>Water</small><b>{b.money.bottles}</b></span>
-                  <button className="icon-btn" name="delta" value="1" aria-label={`Add a water bottle for ${b.name}`}>+</button>
-                </form>
+                <WaterCounter action={water} back={here} bookingRef={b.ref} count={b.money.bottles} name={b.name} />
               )}
             </li>
           ))}

@@ -15,6 +15,9 @@ export default function Refresher() {
 
   useEffect(() => { if (!busy) setBy(null); }, [busy]);
 
+  // the service worker gives the installed app its offline page (and push, once turned on in Notifications.js)
+  useEffect(() => { navigator.serviceWorker?.register('/sw.js', { scope: '/admin', updateViaCache: 'none' }).catch(() => {}); }, []);
+
   useEffect(() => {
     const tick = () => document.visibilityState === 'visible' && refresh();
     const timer = setInterval(tick, 30_000);

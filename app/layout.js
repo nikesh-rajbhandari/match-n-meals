@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { Geist } from 'next/font/google';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import './globals.css';
@@ -13,6 +12,7 @@ export const metadata = {
 
 // matches --bg in globals.css
 export const viewport = {
+  viewportFit: 'cover', // the installed app draws under the notch / home indicator; pages pad with env(safe-area-inset-*)
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#f5f7f6' },
     { media: '(prefers-color-scheme: dark)', color: '#0c100f' },
@@ -24,12 +24,8 @@ export default function RootLayout({ children }) {
     <html lang="en" className={geist.className}>
       <body>
         <a href="#main" className="skip">Skip to content</a>
-        <header className="nav">
-          <Link href="/" className="logo" translate="no">Match <span>&amp;</span> Meals</Link>
-        </header>
         <main id="main">{children}</main>
         <SpeedInsights />
-        <footer className="footer">© {new Date().getFullYear()} <span translate="no">Match &amp; Meals</span></footer>
       </body>
     </html>
   );

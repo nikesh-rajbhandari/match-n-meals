@@ -4,7 +4,7 @@
   "short_name": "M&M Admin",
   "description": "Court bookings, payments and water sales for Match & Meals staff.",
   "start_url": "/admin",
-  "scope": "/admin",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0c100f",
@@ -32,5 +32,18 @@
       "navigate-existing",
       "auto"
     ]
-  }
+  },
+  "shortcuts": [
+    {
+      "name": "Payments today",
+      "short_name": "Payments",
+      "url": "/admin?tab=payments",
+      "icons": [
+        {
+          "src": "/icons/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ]
 }
