@@ -26,7 +26,7 @@ export async function recordPayment(form) {
   const { ref, refs } = m;
   if (!m.total) return done(form, 'This booking is cancelled, so there’s nothing to record', true);
   if (!METHODS.includes(method)) return done(form, 'Pick cash or QR', true);
-  const { amount: off, error } = parseDiscount(input, m.total, pct);
+  const { amount: off, error } = parseDiscount(input, m.court, pct); // court only, never water
   if (error) return done(form, error, true);
   const amount = m.total - off - m.paid;
   if (amount !== Number(form.get('expect'))) return done(form, `${bookingRef(ref)} changed while the popup was open. Check it and try again.`, true);
@@ -94,6 +94,7 @@ export async function cancelBill(form) {
   const m = await moneyFor(Number(form.get('ref')));
   if (!m) return done(form, 'That booking no longer exists', true);
   if (m.state !== 'unpaid') return done(form, `${bookingRef(m.ref)} has money recorded on it. Unconfirm or refund it first.`, true);
+  if (m.bottles) return done(form, `${bookingRef(m.ref)} has water on it. Record the payment, or remove the water on the Bookings tab first.`, true);
   const rows = await sql`update bookings set status = 'cancelled', changed_by = ${me.name}, changed_at = now()
     where coalesce(ref, id) = any(${m.refs}::int[]) and status = 'approved' returning hour`;
   await log(me.name, m.ref, `Cancelled (unpaid) · ${spans(rows.map((r) => r.hour).sort((a, b) => a - b))}`);
@@ -108,6 +109,7 @@ export async function markNoShow(form) {
   const m = await moneyFor(Number(form.get('ref')));
   if (!m) return done(form, 'That booking no longer exists', true);
   if (m.due <= 0) return done(form, `${bookingRef(m.ref)} has nothing left to pay`, true);
+  if (m.bottles) return done(form, `${bookingRef(m.ref)} had water, so they came. Record the payment instead.`, true);
   const rows = await sql`update bookings set status = 'no_show', changed_by = ${me.name}, changed_at = now()
     where coalesce(ref, id) = any(${m.refs}::int[]) and status = 'approved'
       and not exists (select 1 from bookings o where coalesce(o.ref, o.id) = any(${m.refs}::int[]) and o.status = 'approved'

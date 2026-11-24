@@ -5,10 +5,11 @@ import { parseDiscount } from '@/lib/money';
 
 // Record Payment popup body, read like a bill: total, discount (NPR / %), what's already paid, total payable.
 // Staff confirm once the customer has paid; the server re-works the payable amount and refuses if it differs from `expect`.
-export default function PaymentForm({ action, back, bookingRef, total, paid, discount, pct }) {
+// total = court + water; the discount comes off the court price only.
+export default function PaymentForm({ action, back, bookingRef, total, court, water, bottles, paid, discount, pct }) {
   const [d, setD] = useState(discount);
   const [isPct, setPct] = useState(pct);
-  const { amount: off = 0, error } = parseDiscount(d, total, isPct);
+  const { amount: off = 0, error } = parseDiscount(d, court, isPct);
   const payable = total - off - paid;
   const id = `pay-f-${bookingRef}`;
   return (
@@ -18,8 +19,11 @@ export default function PaymentForm({ action, back, bookingRef, total, paid, dis
       <input type="hidden" name="expect" value={payable} />
 
       <div className="bill">
-        <dl><dt>Total</dt><dd>{rs(total)}</dd></dl>
-        <label htmlFor={`${id}-d`}>Discount <span className="muted">(optional)</span></label>
+        <dl>
+          {bottles > 0 && <><dt>Court</dt><dd>{rs(court)}</dd><dt>Water × {bottles}</dt><dd>{rs(water)}</dd></>}
+          <dt>Total</dt><dd>{rs(total)}</dd>
+        </dl>
+        <label htmlFor={`${id}-d`}>Discount <span className="muted">(optional{bottles > 0 && ', court only'})</span></label>
         <div className="disc-row">
           <input id={`${id}-d`} name="discount" inputMode="decimal" placeholder={isPct ? 'e.g. 10…' : 'e.g. 200…'} value={d}
             onChange={(e) => setD(e.target.value)} aria-invalid={!!error} aria-describedby={`${id}-sum`} />

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { COURTS, DEPOSIT, RATE, PAY_QR, WHATSAPP, rs, fmtSpan, waLink } from '@/lib/config';
+import { COURTS, DEPOSIT, PAY_QR, WHATSAPP, rs, fmtSpan, waLink } from '@/lib/config';
 import { longDate } from '@/lib/dates';
 
 // "Pay to confirm" step after a request. Proof of payment goes to the venue on WhatsApp, so the layout follows the device:
@@ -56,7 +56,7 @@ export default function PayDeposit({ done }) {
         <dt>Court</dt><dd>{COURTS[done.court]}</dd>
         <dt>When</dt><dd>{when}</dd>
         <dt>Deposit now</dt><dd>{rs(DEPOSIT)}</dd>
-        <dt>At the counter</dt><dd>{rs(RATE * done.hours.length - DEPOSIT)}</dd>
+        <dt>At the counter</dt><dd>{rs(done.rate * done.hours.length - DEPOSIT)}</dd>
       </dl>
       <p className="note">We confirm once the screenshot arrives.</p>
       <form method="dialog"><button className="btn big">Done</button></form>

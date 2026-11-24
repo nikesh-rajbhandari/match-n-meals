@@ -27,12 +27,10 @@ const SHOW = { open: 'Open', settled: 'Settled', all: 'All' };
 // One day, Sunday-Saturday weeks (Nepal's week) or calendar months, AD. Totals are by booking date, not payment date.
 const PERIODS = { day: 'Day', week: 'Week', month: 'Month' };
 function range(period, date) {
-  if (period === 'day') { // its week's strip of days, like the Bookings tab
-    const sun = addDays(date, -new Date(`${date}T00:00Z`).getUTCDay());
-    return { start: date, end: date, days: Array.from({ length: 7 }, (_, i) => addDays(sun, i)) };
-  }
+  const sun = addDays(date, -new Date(`${date}T00:00Z`).getUTCDay());
+  if (period === 'day') return { start: date, end: date, days: Array.from({ length: 7 }, (_, i) => addDays(sun, i)) }; // its week's strip
   if (period === 'week') {
-    const start = addDays(date, -new Date(`${date}T00:00Z`).getUTCDay()), end = addDays(start, 6);
+    const start = sun, end = addDays(start, 6);
     const short = (d) => dayLabel(d, { month: 'short', day: 'numeric' });
     return { start, end, prev: addDays(start, -7), next: addDays(start, 7), label: `${short(start)} - ${short(end)}, ${end.slice(0, 4)}` };
   }
@@ -87,9 +85,11 @@ export default async function Payments({ q, owner }) {
     return { ...b, entries: mine, history: acts.filter((a) => b.refs.includes(a.ref)), m: summarize(b, mine) };
   }).filter((b) => b.m.state !== 'cancelled'); // cancelled with no money left on it: nothing to track
 
-  // who collected the money these bookings kept (owners only); Everyone always equals Collected. See collectedBy.
-  const taken = !owner ? [] : Object.entries(collectedBy(all)).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
-  const drawer = taken.reduce((t, r) => ({ cash: t.cash + r.cash, qr: t.qr + r.qr }), { cash: 0, qr: 0 });
+  // who collected the money these bookings kept, by method; the per-staff table is owners only. cash + qr always equals
+  // Collected (refunds come off the payment they return). See collectedBy.
+  const byStaff = collectedBy(all);
+  const drawer = Object.values(byStaff).reduce((t, r) => ({ cash: t.cash + r.cash, qr: t.qr + r.qr }), { cash: 0, qr: 0 });
+  const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
   const sum = (f) => all.reduce((s, b) => s + f(b.m), 0);
   const held = sum((m) => m.held);
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
@@ -131,8 +131,11 @@ export default async function Payments({ q, owner }) {
 
       <dl className="pay-totals">
         <div><dt>Billed</dt><dd>{rs(sum((m) => m.total))}</dd></div>
+        <div><dt>Water</dt><dd>{rs(sum((m) => m.water))} <small className="muted">· {sum((m) => m.bottles)} bottles</small></dd></div>
         <div><dt>Discounts</dt><dd>{rs(sum((m) => m.discount))}</dd></div>
         <div><dt>Collected</dt><dd>{rs(sum((m) => m.paid))}</dd></div>
+        <div><dt>Cash</dt><dd>{rs(drawer.cash)}</dd></div>
+        <div><dt>QR</dt><dd>{rs(drawer.qr)}</dd></div>
         <div><dt>To collect</dt><dd>{rs(sum((m) => Math.max(0, m.due)))}</dd></div>
         {held > 0 && <div className="held"><dt>Held from cancellations</dt><dd>{rs(held)}</dd></div>}
       </dl>
@@ -190,7 +193,7 @@ export default async function Payments({ q, owner }) {
                   {m.total > 0 && (m.due > 0 ? (
                     <Popup className="btn small" label="Record Payment" title="Record Payment">
                       <p><b translate="no">{codes(b)}</b> · {b.name}</p>
-                      <PaymentForm action={recordPayment} back={backFor(b.ref)} bookingRef={b.ref} total={m.total} paid={m.paid}
+                      <PaymentForm action={recordPayment} back={backFor(b.ref)} bookingRef={b.ref} total={m.total} court={m.court} water={m.water} bottles={m.bottles} paid={m.paid}
                         discount={pct ? pct.slice(0, -1) : m.discount ? String(m.discount) : ''} pct={!!pct} />
                     </Popup>
                   ) : lastPaid && (
@@ -236,10 +239,12 @@ export default async function Payments({ q, owner }) {
 
                 {/* the price breakdown, always shown: total, each entry with who made it (undone ones struck through), what's left */}
                 <ul className="pay-bill">
-                  <li><span>Total{!m.total && ` (${m.state === 'noshow' ? 'no-show' : 'cancelled'}${b.cancelled_by ? `, marked by ${b.cancelled_by}` : ''})`}</span><b>{rs(m.total)}</b></li>
+                  <li><span>{m.bottles ? 'Court' : 'Total'}{!m.court && ` (${m.state === 'noshow' ? 'no-show' : 'cancelled'}${b.cancelled_by ? `, marked by ${b.cancelled_by}` : ''})`}</span><b>{rs(m.court)}</b></li>
+                  {m.bottles > 0 && <li><span>Water × {m.bottles}</span><b>{rs(m.water)}</b></li>}
                   {/* plain amounts, the label says which way the money went; only a discount (off the price) gets a minus.
                       A closed bill (cancelled / no-show) has no price, so no discount. */}
-                  {b.entries.filter((e) => m.total || e.kind !== 'discount').map((e) => (
+                  {/* water shows as one line above, not a row per bottle */}
+                  {b.entries.filter((e) => e.kind !== 'charge' && (m.court || e.kind !== 'discount')).map((e) => (
                     <li key={e.id} className={e.voided_at ? 'voided' : undefined} title={stampFmt.format(new Date(e.created_at))}>
                       <span>
                         <span className="clip">{line(e)}{e.created_by && <small> · by {e.created_by}</small>}</span>

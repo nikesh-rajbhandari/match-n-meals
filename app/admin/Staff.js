@@ -4,10 +4,13 @@ import ConfirmButton from './ConfirmButton';
 import Popup from './Popup';
 import PasswordInput from './PasswordInput';
 import SubmitButton from './SubmitButton';
-import { addStaff, editStaff, changeStaff } from './staff-actions';
+import { addStaff, editStaff, changeStaff, setPrices } from './staff-actions';
+import { ITEMS } from '@/lib/prices';
 
-// Owners only (page.js checks): who can log in to the admin, and add / edit / disable them. List and Add Staff side by side.
+// Owners only (page.js checks), the Settings tab: who can log in to the admin, and add / edit / disable them; and prices.
+// Staff list on the left, Prices and Add Staff on the right.
 export default async function Staff({ me }) {
+  const prices = Object.fromEntries((await sql`select * from prices`).map((p) => [p.item, p]));
   const staff = await sql`select id, username, name, role, env_owner, active, created_at, coalesce(locked_until > now(), false) as locked
     from admins order by active desc, role, lower(name)`;
   const Back = () => <input type="hidden" name="back" value="/admin?tab=staff" />;
@@ -76,6 +79,26 @@ export default async function Staff({ me }) {
         </ul>
       </section>
 
+      <div>
+      <section aria-labelledby="prices-h">
+        <h2 id="prices-h" className="admin-h">Prices</h2>
+        <form action={setPrices} className="panel form" autoComplete="off">
+          <Back />
+          {Object.entries(ITEMS).map(([k, { label, unit }]) => (
+            <div key={k}>
+              <label htmlFor={`p-${k}`}>{label} <span className="muted">· Rs per {unit}</span></label>
+              <input id={`p-${k}`} name={k} required inputMode="numeric" spellCheck={false} placeholder={unit === 'hour' ? 'e.g. 1500…' : 'e.g. 50…'}
+                defaultValue={prices[k]?.amount ?? ''} aria-describedby={prices[k]?.updated_by ? `p-${k}-hint` : undefined} />
+              {prices[k]?.updated_by && <small id={`p-${k}-hint`} className="muted hint">
+                Changed {stampFmt.format(new Date(prices[k].updated_at))} by {prices[k].updated_by}
+              </small>}
+            </div>
+          ))}
+          <small className="muted hint">New prices apply to new bookings and water from now on. Existing bookings keep the price they were made at.</small>
+          <SubmitButton className="btn" pendingLabel="Saving…">Save Prices</SubmitButton>
+        </form>
+      </section>
+
       <section aria-labelledby="add-h">
         <h2 id="add-h" className="admin-h">Add Staff</h2>
         <form action={addStaff} className="panel form" autoComplete="off">
@@ -89,6 +112,7 @@ export default async function Staff({ me }) {
           <SubmitButton className="btn" pendingLabel="Adding…">Add Staff</SubmitButton>
         </form>
       </section>
+      </div>
     </div>
   );
 }

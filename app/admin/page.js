@@ -5,11 +5,12 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { sql, log } from '@/lib/db';
 import { notifyAdmins } from '@/lib/push';
-import { COURTS, OPEN_HOUR, CLOSE_HOUR, TZ, DEPOSIT, RATE, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
+import { COURTS, OPEN_HOUR, CLOSE_HOUR, TZ, DEPOSIT, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, hourNow, isDate, addDays, shortDay, stampFmt, weekOf } from '@/lib/dates';
 import { parseRs, STATE } from '@/lib/money';
+import { getPrices } from '@/lib/prices';
 import Icon from '@/app/Icon';
-import { isAdmin, logIn, endSession, backTo, bs, moneyFor } from '@/lib/admin';
+import { isAdmin, logIn, endSession, backTo, moneyFor } from '@/lib/admin';
 import Payments from './Payments';
 import DayPicker from './DayPicker';
 import ConfirmButton from './ConfirmButton';
@@ -149,15 +150,16 @@ async function addBooking(form) {
   const name = String(f.name ?? '').trim(), phone = block ? '' : String(f.phone ?? '').trim();
   const weeks = Math.min(4, Math.max(1, Math.floor(Number(f.weeks)) || 1));
 
-  let msg, err = true;
+  let msg, rate, err = true;
   if (!COURTS[f.court] || !isDate(f.date)) msg = 'Pick a court and a date';
   else if (!picked.length) msg = 'Pick at least one hour';
   else if (!picked.every((h) => Number.isInteger(h) && h >= OPEN_HOUR && h < CLOSE_HOUR))
     msg = `Times must fall between ${fmtHour(OPEN_HOUR)} and ${fmtHour(CLOSE_HOUR)}`;
   else if (block && (!name || name.length > 100)) msg = 'Enter a reason for the block, e.g. Maintenance';
   else if (!block && (!name || name.length > 100 || !phone || phone.length > 20)) msg = 'Enter the customer’s name and phone number';
+  else if (!block && !(rate = (await getPrices())[f.court])) msg = `Set the ${COURTS[f.court]} price on the Settings tab first`;
   else {
-    const row = { court: f.court, name, phone, status: block ? 'blocked' : 'approved', rate: block ? 0 : RATE, who: me.name };
+    const row = { court: f.court, name, phone, status: block ? 'blocked' : 'approved', rate: block ? 0 : rate, who: me.name };
     const made = [], missed = [];
     for (let w = 0; w < weeks; w++) {
       const d = addDays(f.date, 7 * w), ref = await insertGroup(row, d, picked);
@@ -182,6 +184,39 @@ async function addBooking(form) {
   redirect(backTo(form, msg, err));
 }
 
+// Water counter on the In Progress cards: + adds one bottle to the booking's bill at today's water price (a charge row),
+// − voids the latest one (kept, with who and when). `expect` is the count the card showed, so a double tap or another
+// device's tap is refused instead of counted twice.
+async function water(form) {
+  'use server';
+  const me = await isAdmin();
+  if (!me) return;
+  const add = form.get('delta') === '1', expect = Number(form.get('expect'));
+  const m = await moneyFor(Number(form.get('ref')));
+  const price = add ? (await getPrices()).water : 0;
+  let msg, err = true;
+  if (!m) msg = 'That booking no longer exists';
+  else if (add && !price) msg = 'Set the water price on the Settings tab first';
+  else {
+    // ponytail: count check and write are one statement, not locked; two taps in the same few ms could both land
+    const [r] = await sql`with live as (select id from payments where ref = any(${m.refs}::int[]) and kind = 'charge' and voided_at is null),
+        ok as (select 1 from live having count(*) = ${expect}),
+        added as (insert into payments (ref, kind, amount, note, created_by)
+          select ${m.ref}, 'charge', ${price}, 'Water', ${me.name} from ok where ${add}::boolean returning amount),
+        removed as (update payments set voided_by = ${me.name}, voided_at = now()
+          where id = (select max(id) from live) and not ${add}::boolean and exists (select 1 from ok) returning amount)
+      select amount from added union all select amount from removed`;
+    if (!r) msg = `The water count on ${bookingRef(m.ref)} just changed. Check it and try again.`;
+    else {
+      const n = expect + (add ? 1 : -1);
+      await log(me.name, m.ref, `Water ${add ? '+1' : '−1'} · ${n} ${n === 1 ? 'bottle' : 'bottles'}`, !add);
+      msg = `Water on ${bookingRef(m.ref)}: ${n} ${n === 1 ? 'bottle' : 'bottles'}`; err = false;
+    }
+  }
+  revalidatePath('/admin');
+  redirect(backTo(form, msg, err));
+}
+
 // Reopens a whole block (every hour blocked together). The row stays as 'unblocked', with who and when.
 async function unblock(form) {
   'use server';
@@ -196,8 +231,7 @@ async function unblock(form) {
   redirect(backTo(form, rows.length && `Unblocked ${when}. Customers can book it again.`));
 }
 
-// "12 min ago" / "3 h ago" / "2 d ago"; requests older than STALE_H get a nudge (we can't know if the screenshot was sent)
-const STALE_H = 2;
+// "12 min ago" / "3 h ago" / "2 d ago"
 const ageHours = (b) => (Date.now() - new Date(b.created_at)) / 36e5;
 const ago = (b) => {
   const m = Math.max(1, Math.round(ageHours(b) * 60));
@@ -259,7 +293,7 @@ export default async function Admin({ searchParams }) {
       <nav className={`seg admin-tabs${me.role === 'owner' ? ' three' : ''}`} aria-label="Section">
         <Link href="/admin" aria-current={tab === 'bookings' ? 'page' : undefined}>Bookings</Link>
         <Link href="/admin?tab=payments" aria-current={tab === 'payments' ? 'page' : undefined}>Payments</Link>
-        {me.role === 'owner' && <Link href="/admin?tab=staff" aria-current={tab === 'staff' ? 'page' : undefined}>Staff</Link>}
+        {me.role === 'owner' && <Link href="/admin?tab=staff" aria-current={tab === 'staff' ? 'page' : undefined}>Settings</Link>}
       </nav>
       {(q.msg || q.err) && <Notice key={q.msg || q.err} text={q.msg || q.err} error={!!q.err} />}
     </>
@@ -275,10 +309,12 @@ export default async function Admin({ searchParams }) {
   const href = (o) => `/admin?${new URLSearchParams({ court, date, ...o })}`;
   const here = href(hour === null ? {} : { hour });
 
-  const [pending, all] = await Promise.all([
-    sql`select *, date::text as day from bookings
-        where status = 'pending' and date + (hour + 1) * interval '1 hour' > now() at time zone ${TZ}
-        order by date, hour, court`,
+  // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance
+  const [playing, all] = await Promise.all([
+    sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours
+        from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
+        having ${hourNow()} = any(array_agg(hour)) order by court`
+      .then((rows) => Promise.all(rows.map(async (b) => ({ ...b, money: await moneyFor(b.ref) })))),
     sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
   ]);
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
@@ -323,28 +359,33 @@ export default async function Admin({ searchParams }) {
     <section className="section admin">
       {head('bookings')}
 
-      <h2 className="admin-h">Needs Approval {pending.length > 0 && <b className="count">{pending.length}</b>}</h2>
-      {pending.length === 0 ? (
-        <p className="empty">All caught up. New requests from the website show up here.</p>
+      <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
+      {playing.length === 0 ? (
+        <p className="empty">No games on court right now.</p>
       ) : (
         <ul className="requests">
-          {pending.map((b) => (
-            <li key={b.id} className="request">
-              <Link href={`/admin?${new URLSearchParams({ court: b.court, date: b.day, hour: b.hour })}#detail`} className="request-when">
-                <strong>{shortDay(b.day)}, {fmtHour(b.hour)} <small className="bs">{bs(b.day, 'D MMMM')}</small></strong>
-                <span><Icon name={b.court} /> {COURTS[b.court]} · <b translate="no">{bookingRef(b.ref ?? b.id)}</b></span>
+          {playing.map((b) => (
+            <li key={b.ref} className="request">
+              <Link href={`/admin?${new URLSearchParams({ court: b.court, date: t, hour: hourNow() })}#detail`} className="request-when">
+                <strong>{spans(b.hours)}</strong>
+                <span><Icon name={b.court} /> {COURTS[b.court]} · <b translate="no">{bookingRef(b.ref)}</b></span>
               </Link>
               <div className="request-who">
                 <strong className="clip">{b.name}</strong>
-                <span className="request-contact">
-                  <a href={`tel:${b.phone}`}>{b.phone}</a>
-                  <a href={waCustomer(b, 0, site)} target="_blank" rel="noopener" className="wa">WhatsApp</a>
-                </span>
-                <small className={ageHours(b) >= STALE_H ? 'age stale' : 'age'}>
-                  Requested {ago(b)}{ageHours(b) >= STALE_H && ' · no deposit yet?'}
-                </small>
+                <span className="request-contact"><a href={`tel:${b.phone}`}>{b.phone}</a></span>
+                {b.money && <small className="age">
+                  <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: t, show: 'all' })}#pay-${b.money.ref}`}>{STATE[b.money.state]}</Link>
+                  {b.money.due > 0 && ` · due ${rs(b.money.due)}`}
+                </small>}
               </div>
-              <Actions b={b} />
+              {b.money && (
+                <form action={water} className="water">
+                  <Back /><input type="hidden" name="ref" value={b.ref} /><input type="hidden" name="expect" value={b.money.bottles} />
+                  <button className="icon-btn" name="delta" value="-1" disabled={!b.money.bottles} aria-label={`Remove a water bottle from ${b.name}`}>−</button>
+                  <span aria-live="polite"><small>Water</small><b>{b.money.bottles}</b></span>
+                  <button className="icon-btn" name="delta" value="1" aria-label={`Add a water bottle for ${b.name}`}>+</button>
+                </form>
+              )}
             </li>
           ))}
         </ul>

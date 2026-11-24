@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useFormStatus } from 'react-dom';
 import { hours, fmtHour } from '@/lib/config';
+import SubmitButton from './SubmitButton';
 
 // Change Date / Time popup for one booked hour: offers only hours on that court that are free and haven't started yet,
 // read from the same availability API the booking page uses. The server re-checks (see `move` in page.js).
@@ -39,13 +39,7 @@ export default function MoveForm({ action, back, id, court, date, hour, t, now }
         {note}
         {busy === 'err' && <button type="button" className="btn ghost small" onClick={() => setTries((n) => n + 1)}>Retry</button>}
       </p>
-      <Submit ready={open.length > 0} />
+      <SubmitButton className="btn big" disabled={!open.length} pendingLabel="Moving…">Move Booking</SubmitButton>
     </form>
   );
-}
-
-// disabled while the move is saving, so a double tap can't send it twice
-function Submit({ ready }) {
-  const { pending } = useFormStatus();
-  return <button className="btn big" disabled={!ready || pending}>{pending ? 'Moving…' : 'Move Booking'}</button>;
 }

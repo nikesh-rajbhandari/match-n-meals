@@ -1,10 +1,9 @@
 import { after } from 'next/server';
 import { sql, log } from '@/lib/db';
 import { notifyAdmins } from '@/lib/push';
-import { COURTS, OPEN_HOUR, CLOSE_HOUR, MAX_HOURS, TZ, RATE, fmtSpan, bookingRef } from '@/lib/config';
-import { dayLabel } from '@/lib/dates';
-
-const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+import { COURTS, OPEN_HOUR, CLOSE_HOUR, MAX_HOURS, fmtSpan, bookingRef } from '@/lib/config';
+import { dayLabel, isDate, today } from '@/lib/dates';
+import { getPrices } from '@/lib/prices';
 
 // GET /api/bookings?court=pickleball&date=2026-10-01 -> { taken: [7], held: [9], closed: [12] }
 // taken = approved; held = requested, waiting for the deposit; closed = blocked by the venue. None are bookable.
@@ -24,20 +23,22 @@ export async function POST(req) {
   const name = String(b.name ?? '').trim();
   const phone = String(b.phone ?? '').trim();
   const hrs = [...new Set([b.hours].flat().map(Number))].sort((x, y) => x - y);
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
 
   if (!COURTS[b.court]) return bad('Pick a court');
-  if (!isDate(b.date) || b.date < today) return bad('Pick today or a later date');
+  if (!isDate(b.date) || b.date < today()) return bad('Pick today or a later date');
   if (!hrs.length || !hrs.every((h) => Number.isInteger(h) && h >= OPEN_HOUR && h < CLOSE_HOUR)) return bad('Pick one of the open time slots');
   if (hrs.length > MAX_HOURS || hrs.some((h, i) => i && h !== hrs[i - 1] + 1)) return bad(`Pick up to ${MAX_HOURS} hours in a row`);
   if (!name || name.length > 100) return bad('Enter your name');
   if (!/^[+\d\s-]{7,20}$/.test(phone)) return bad('Enter a phone number using digits, spaces, + or -');
 
+  const rate = (await getPrices())[b.court]; // priced here, never by the browser
+  if (!rate) return bad('Online booking is paused. Please call us to book.', 503);
+
   let id;
   try {
     // one statement = every hour or none
     const rows = await sql`insert into bookings (court, date, hour, rate, name, phone)
-                           select ${b.court}, ${b.date}, h, ${RATE}, ${name}, ${phone} from unnest(${hrs}::int[]) h returning id`;
+                           select ${b.court}, ${b.date}, h, ${rate}, ${name}, ${phone} from unnest(${hrs}::int[]) h returning id`;
     id = Math.min(...rows.map((r) => r.id));
     // ponytail: second statement; if it fails the hours stay ungrouped (ref null, admin reads coalesce(ref, id))
     // rather than failing a booking that already landed
@@ -54,7 +55,7 @@ export async function POST(req) {
     body: `${name} · ${dayLabel(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · approve once the deposit screenshot arrives`,
     url: `/admin?${new URLSearchParams({ court: b.court, date: b.date, hour: hrs[0] })}#detail`,
   }));
-  return Response.json({ ok: true, ref: bookingRef(id) }, { status: 201 });
+  return Response.json({ ok: true, ref: bookingRef(id), rate }, { status: 201 });
 }
 
 const bad = (error, status = 400) => Response.json({ error }, { status });

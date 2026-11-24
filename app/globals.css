@@ -126,9 +126,6 @@ input::placeholder { color: var(--muted); }
   border: 0; opacity: 0; cursor: pointer; }
 .seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .seg::before, /* three options (Day / Week / Month): thumb is a third wide and has one more stop */
-.seg.three { grid-template-columns: repeat(3, 1fr); }
-.seg.three::before { width: calc((100% - 16px) / 3); }
-.seg.three:has(> :nth-child(3)[aria-current])::before { transform: translateX(calc(200% + 8px)); }
 .seg button, .seg a, .seg label { transition: none; } }
 
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
@@ -257,6 +254,12 @@ input::placeholder { color: var(--muted); }
 .request-when:hover strong { color: var(--accent); }
 .request-who a { color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; }
 .request-contact { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+/* water counter on the In Progress cards */
+.water { display: flex; align-items: center; gap: 8px; }
+.water .icon-btn { font-size: 1.3rem; touch-action: manipulation; }
+.water .icon-btn:disabled { cursor: not-allowed; opacity: .4; }
+.water span { display: grid; min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.water small { color: var(--muted); font-size: .72rem; }
 .request-who .wa { color: var(--accent); font-weight: 600; }
 .age { color: var(--muted); font-size: .8rem; }
 .age.stale { color: var(--danger); font-weight: 600; }

@@ -1,8 +1,16 @@
 import Image from 'next/image';
-import { PRICE, DEPOSIT, OPEN_HOUR, CLOSE_HOUR, fmtHour, rs } from '@/lib/config';
+import { COURTS, DEPOSIT, OPEN_HOUR, CLOSE_HOUR, fmtHour, rs, perHour } from '@/lib/config';
+import { getPrices } from '@/lib/prices';
 import Booker from './book/Booker';
 
-export default function Home() {
+// Static, rebuilt when an owner saves prices (revalidatePath('/') in staff-actions.js); the 5-minute backstop catches
+// prices changed straight in the database.
+export const revalidate = 300;
+
+export default async function Home() {
+  const prices = await getPrices();
+  const same = prices.pickleball === prices.basketball;
+  const priceLine = same ? perHour(prices.pickleball) : Object.entries(COURTS).map(([k, l]) => `${l} ${perHour(prices[k])}`).join(' · ');
   return (
     <>
       <section className="hero">
@@ -16,9 +24,9 @@ export default function Home() {
           <div className="hero-copy">
             <h1>Your court, <em>booked</em> in a minute.</h1>
             <p className="lead">Pickleball and basketball, open every day from {fmtHour(OPEN_HOUR)} to {fmtHour(CLOSE_HOUR)}.</p>
-            <p className="hours-pill">{PRICE.pickleball}. {rs(DEPOSIT)} deposit to confirm.</p>
+            <p className="hours-pill">{priceLine}. {rs(DEPOSIT)} deposit to confirm.</p>
           </div>
-          <div className="panel hero-panel" id="book"><Booker /></div>
+          <div className="panel hero-panel" id="book"><Booker prices={prices} /></div>
         </div>
       </section>
 

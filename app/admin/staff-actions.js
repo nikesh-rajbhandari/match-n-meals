@@ -1,7 +1,10 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { sql } from '@/lib/db';
+import { sql, log } from '@/lib/db';
+import { parseRs } from '@/lib/money';
+import { ITEMS, getPrices } from '@/lib/prices';
+import { rs } from '@/lib/config';
 import { isAdmin, startSession, backTo, staffFields, ENV_OWNER } from '@/lib/admin';
 
 // Staff tab actions, owners only. Disabling someone or changing their password logs out all their devices.
@@ -68,4 +71,25 @@ export async function changeStaff(form) {
     where id = ${id} returning name`;
   done(form, a && { enable: `${a.name} can log in again`, disable: `Disabled ${a.name}. They’re logged out everywhere.`,
     owner: `${a.name} is now an owner`, staff: `${a.name} is now staff` }[set]);
+}
+
+// Prices panel: every item at once. Only changed prices are written (with who and when) and logged. Existing bookings keep
+// the rate they were made at; the public home page is rebuilt so customers see the new price straight away.
+export async function setPrices(form) {
+  const me = await owner();
+  if (!me) return;
+  const want = {};
+  for (const [k, { label, unit }] of Object.entries(ITEMS)) {
+    if (!(want[k] = parseRs(form.get(k)))) return done(form, `Enter the ${label} price per ${unit} in whole rupees`, true);
+  }
+  const old = await getPrices();
+  const changed = Object.keys(ITEMS).filter((k) => want[k] !== old[k]);
+  if (!changed.length) return done(form, 'No price changed');
+  await sql`insert into prices (item, amount, updated_by, updated_at)
+    select item, amount, ${me.name}, now() from unnest(${changed}::text[], ${changed.map((k) => want[k])}::int[]) as t(item, amount)
+    on conflict (item) do update set amount = excluded.amount, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
+  const text = changed.map((k) => `${ITEMS[k].label} ${old[k] ? `${rs(old[k])} → ` : ''}${rs(want[k])} / ${ITEMS[k].unit}`).join(' · ');
+  await log(me.name, null, `Prices · ${text}`);
+  revalidatePath('/');
+  done(form, `Saved: ${text}. Existing bookings keep their price.`);
 }

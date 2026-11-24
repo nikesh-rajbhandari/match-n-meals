@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { COURTS, PRICE, MAX_HOURS, hours, fmtHour, fmtSpan } from '@/lib/config';
+import { COURTS, MAX_HOURS, perHour, hours, fmtHour, fmtSpan } from '@/lib/config';
 import { today, hourNow, isDate, addDays, dayLabel, longDate, weekOf } from '@/lib/dates';
 import Icon from '@/app/Icon';
 import PayDeposit from './PayDeposit';
 
-export default function Booker() {
+export default function Booker({ prices }) { // Rs per hour by court, from the prices table
   const [court, setCourt] = useState('pickleball');
   const [t, setT] = useState(null); // venue "today"; set after mount so the static HTML never bakes in the build date
   const [date, setDate] = useState(null);
@@ -84,7 +84,7 @@ export default function Booker() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setDone({ court, date, hours: pick, name: form.name, phone: form.phone, ref: data.ref });
+        setDone({ court, date, hours: pick, name: form.name, phone: form.phone, ref: data.ref, rate: data.rate });
         e.target.reset();
         setPick([]);
       } else {
@@ -132,7 +132,7 @@ export default function Booker() {
         <input type="date" name="date" value={date ?? ''} min={t ?? undefined} onChange={(e) => e.target.value >= t && setDate(e.target.value)} />
       </label>
 
-      <p className="label">Time <span className="muted">· {PRICE[court]}, up to {MAX_HOURS}&nbsp;hours in a row</span></p>
+      <p className="label">Time <span className="muted">· {perHour(prices[court])}, up to {MAX_HOURS}&nbsp;hours in a row</span></p>
       <div aria-live="polite">
         {taken === null ? (
           <div className="slots" aria-busy="true" aria-label="Loading times…">
