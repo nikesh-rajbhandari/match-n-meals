@@ -8,7 +8,7 @@ import { STATE } from '@/lib/money';
 import { cancel, move, addBooking, water, unblock } from './booking-actions';
 import WaterCounter from './WaterCounter';
 import Icon from '@/app/Icon';
-import { isAdmin, logIn, endSession, moneyFor } from '@/lib/admin';
+import { isAdmin, logIn, endSession, billsOn, billKey } from '@/lib/admin';
 import Payments from './Payments';
 import DayPicker from './DayPicker';
 import ConfirmButton from './ConfirmButton';
@@ -120,20 +120,22 @@ export default async function Admin({ searchParams }) {
   const href = (o) => `/admin?${new URLSearchParams({ court, date, ...o })}`;
   const here = href(hour === null ? {} : { hour });
 
-  // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance
-  const [playing, all] = await Promise.all([
+  // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance.
+  // Bills for today and the shown day load alongside (billsOn), so the page waits on the database once, plus History.
+  const [cards, all, bills] = await Promise.all([
     sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours
         from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
-        having ${hourNow()} = any(array_agg(hour)) order by court`
-      .then((rows) => Promise.all(rows.map(async (b) => ({ ...b, money: await moneyFor(b.ref) })))),
+        having ${hourNow()} = any(array_agg(hour)) order by court`,
     sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
+    billsOn([...new Set([t, date])]),
   ]);
+  const playing = cards.map((b) => ({ ...b, money: bills[billKey({ ...b, day: t })] ?? null }));
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
   const gone = all.filter((b) => GONE[b.status]);
   const day = all.filter((b) => ['approved', 'blocked'].includes(b.status));
   const byHour = Object.fromEntries(day.map((b) => [b.hour, b]));
   const sel = hour === null ? null : byHour[hour] ?? null;
-  const money = sel?.status === 'approved' ? await moneyFor(sel.ref ?? sel.id) : null;
+  const money = sel?.status === 'approved' ? bills[billKey(sel)] ?? null : null;
   const owner = me.role === 'owner'; // owners also see each booking's History, and can block / unblock hours
   const history = sel && owner ? await sql`select * from activity where ref = any(${money?.refs ?? [sel.ref ?? sel.id]}::int[]) order by at, id` : [];
   const { days } = weekOf(t, date);
