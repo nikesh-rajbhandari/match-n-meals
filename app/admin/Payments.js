@@ -65,10 +65,29 @@ export default async function Payments({ q, owner }) {
   // Taken = the cash drawer and QR account: money in (payments) minus money out (refunds) on these days, by the day it
   // happened (not the booking date), for any booking, by method and by who took / handed it. Undone rows
   // never moved money. The court filter doesn't apply: the drawer holds both courts' money. Per-staff table: owners only.
-  const moved = await sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
-    from payments where kind in ('payment', 'refund') and voided_at is null
-      and (created_at at time zone ${TZ})::date between ${start} and ${end}
-    group by 1, 2`;
+  // The bills (pending and rejected requests haven't paid anything: they stay on the Bookings tab), their payments and
+  // History load alongside: each query is a round trip to the database, so they run side by side, the last two finding
+  // the bills' refs with the same filter instead of waiting for them.
+  const [moved, byRef, entries, acts] = await Promise.all([
+    sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
+      from payments where kind in ('payment', 'refund') and voided_at is null
+        and (created_at at time zone ${TZ})::date between ${start} and ${end}
+      group by 1, 2`,
+    staffView ? [] : sql`
+      select coalesce(ref, id) as ref, min(court) as court, min(date)::text as day, min(name) as name, min(phone) as phone,
+        coalesce(array_agg(hour order by hour) filter (where status = 'approved'), array_agg(hour order by hour)) as hours,
+        coalesce(sum(rate) filter (where status = 'approved'), 0)::int as total,
+        bool_or(status = 'no_show') as no_show, bool_and(date + (hour + 1) * interval '1 hour' <= now() at time zone ${TZ}) as ended,
+        max(changed_by) filter (where status in ('cancelled', 'no_show')) as cancelled_by
+      from bookings where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court})
+      group by coalesce(ref, id) order by day, min(hour)`,
+    staffView ? [] : sql`select * from payments where ref in (select coalesce(ref, id) from bookings
+      where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court}))
+      order by created_at`,
+    staffView || !owner ? [] : sql`select * from activity where ref in (select coalesce(ref, id) from bookings
+      where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court}))
+      order by at, id`,
+  ]);
   const byStaff = moved.reduce((o, r) => ((o[r.who] ??= { cash: 0, qr: 0 })[r.method] += r.amount, o), {});
   const drawer = moved.reduce((t, r) => ({ ...t, [r.method]: t[r.method] + r.amount }), { cash: 0, qr: 0 });
   const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
@@ -128,15 +147,6 @@ export default async function Payments({ q, owner }) {
     </>
   );
 
-  // pending and rejected requests haven't paid anything: they stay on the Bookings tab
-  const byRef = await sql`
-    select coalesce(ref, id) as ref, min(court) as court, min(date)::text as day, min(name) as name, min(phone) as phone,
-      coalesce(array_agg(hour order by hour) filter (where status = 'approved'), array_agg(hour order by hour)) as hours,
-      coalesce(sum(rate) filter (where status = 'approved'), 0)::int as total,
-      bool_or(status = 'no_show') as no_show, bool_and(date + (hour + 1) * interval '1 hour' <= now() at time zone ${TZ}) as ended,
-      max(changed_by) filter (where status in ('cancelled', 'no_show')) as cancelled_by
-    from bookings where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court})
-    group by coalesce(ref, id) order by day, min(hour)`;
   // one row per bill: the same customer's bookings on one court and day are paid together (see moneyFor)
   const rows = Object.values(byRef.reduce((o, b) => ((o[billKey(b)] ??= []).push(b), o), {})).map((g) => {
     const live = g.filter((b) => b.total); // fully cancelled bookings only add their hours if nothing else is left
@@ -147,10 +157,6 @@ export default async function Payments({ q, owner }) {
       no_show: g.some((b) => b.no_show), ended: g.every((b) => b.ended),
     };
   });
-  const entries = rows.length
-    ? await sql`select * from payments where ref = any(${byRef.map((r) => r.ref)}::int[]) order by created_at` : [];
-  const acts = rows.length && owner
-    ? await sql`select * from activity where ref = any(${byRef.map((r) => r.ref)}::int[]) order by at, id` : [];
   const all = rows.map((b) => {
     const mine = entries.filter((e) => b.refs.includes(e.ref));
     return { ...b, entries: mine, history: acts.filter((a) => b.refs.includes(a.ref)), m: summarize(b, mine) };

@@ -11,9 +11,12 @@ import { rs } from '@/lib/config';
 // Owners only (page.js checks), the Settings tab: prices, and who can log in to the admin (add / edit / disable them).
 // Each section folds to one line; ?open=prices|staff|add opens one (every form posts back to its own section).
 export default async function Staff({ me, open }) {
-  const prices = Object.fromEntries((await sql`select * from prices`).map((p) => [p.item, p]));
-  const staff = await sql`select id, username, name, role, env_owner, active, created_at, coalesce(locked_until > now(), false) as locked
-    from admins order by active desc, role, lower(name)`;
+  const [priceRows, staff] = await Promise.all([ // side by side: each query is a round trip to the database
+    sql`select * from prices`,
+    sql`select id, username, name, role, env_owner, active, created_at, coalesce(locked_until > now(), false) as locked
+      from admins order by active desc, role, lower(name)`,
+  ]);
+  const prices = Object.fromEntries(priceRows.map((p) => [p.item, p]));
   const Back = ({ to }) => <input type="hidden" name="back" value={`/admin?tab=staff&open=${to}`} />;
   const rsPer = (k) => (prices[k] ? `${rs(prices[k].amount)}${ITEMS[k].unit === 'bottle' ? ' / bottle' : ''}` : 'not set');
   const off = staff.filter((a) => !a.active).length;
