@@ -5,19 +5,22 @@ import { hours } from '../lib/config.js';
 import { today, hourNow } from '../lib/dates.js';
 
 // A counter day, end to end. Touches only its own rows: staff `e2e-staff` ("E2E Staff") and bookings named "E2E …",
-// removed before and after (the local database is shared with the developer's own dev server).
-const USER = 'e2e-staff', NAME = 'E2E Staff', PASS = `e2e-${Math.random().toString(36).slice(2)}-pass`;
-const DAY = '2030-01-07'; // far future, so the booking never clashes with real ones
+// removed before and after (the local database is shared with the developer's own dev server). E2E_TAG=E2EB (letters
+// only) gives a second, separate set (`e2eb-staff`, "E2EB …", another far-future day) so two runs can't collide.
+const TAG = process.env.E2E_TAG ?? 'E2E';
+if (!/^E2E[A-Z]*$/.test(TAG)) throw new Error('E2E_TAG must be E2E followed by capital letters, e.g. E2EB');
+const USER = `${TAG.toLowerCase()}-staff`, NAME = `${TAG} Staff`, PASS = `e2e-${Math.random().toString(36).slice(2)}-pass`;
+const DAY = `2030-01-${String(7 + 7 * (TAG.length - 3)).padStart(2, '0')}`; // a far-future Monday per tag, never a real booking
 const rupees = (t) => Number(t.replace(/[^\d-]/g, ''));
 
 if (!local) throw new Error('lib/db.js is not pointed at the local Docker database: refusing to create or delete test rows');
 
 async function cleanup() {
   const refs = (await sql`select ref from payments where created_by = ${NAME}
-    union select coalesce(ref, id) from bookings where name like 'E2E %'`).map((r) => r.ref);
+    union select coalesce(ref, id) from bookings where name like ${TAG + ' %'}`).map((r) => r.ref);
   await sql`delete from payments where ref = any(${refs}::int[])`;
   await sql`delete from activity where ref = any(${refs}::int[])`;
-  await sql`delete from bookings where name like 'E2E %'`;
+  await sql`delete from bookings where name like ${TAG + ' %'}`;
   await sql`delete from admins where username = ${USER}`; // its sessions go with it (on delete cascade)
 }
 test.beforeAll(async () => {
@@ -46,10 +49,10 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0); // the form waits for an hour to be tapped
     await page.locator('.slot.free', { hasText: '7:00' }).first().click();
     await expect(page.getByRole('checkbox', { name: '7 - 8 AM' })).toBeChecked();
-    await page.getByLabel('Name', { exact: true }).fill('E2E Customer');
+    await page.getByLabel('Name', { exact: true }).fill(`${TAG} Customer`);
     await page.getByLabel('Phone').fill('9800000000');
     await page.getByRole('button', { name: 'Add Booking (1 hour)' }).click();
-    await expect(notice).toContainText('Booked E2E Customer');
+    await expect(notice).toContainText(`Booked ${TAG} Customer`);
   });
 
   await test.step('water counter on In Progress (only when a court is free this hour)', async () => {
@@ -59,10 +62,10 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     if (!free) return test.info().annotations.push({ type: 'skipped step', description: 'no court free this hour: water counter not checked' });
     await page.goto(`/admin?court=${free}&date=${t}`);
     await page.locator('.slot.free:not(.past)').first().click(); // the first free hour that hasn't passed is this one
-    await page.getByLabel('Name', { exact: true }).fill('E2E Player');
+    await page.getByLabel('Name', { exact: true }).fill(`${TAG} Player`);
     await page.getByLabel('Phone').fill('9800000001');
     await page.getByRole('button', { name: /Add Booking/ }).click();
-    const card = page.locator('.request', { hasText: 'E2E Player' });
+    const card = page.locator('.request', { hasText: `${TAG} Player` });
     await card.getByRole('button', { name: /Add a water bottle/ }).click();
     await expect(notice).toContainText('1 bottle');
     await expect(card.locator('.water b')).toHaveText('1');
@@ -75,7 +78,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
 
   await test.step('record the booking’s payment', async () => {
     await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
-    const row = page.locator('.pay-item', { hasText: 'E2E Customer' });
+    const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
     await expect(row.getByRole('button', { name: 'Record Payment' })).toBeHidden(); // bills start collapsed
     await row.locator('summary').click();
     await row.getByRole('button', { name: 'Record Payment' }).click();
@@ -91,7 +94,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
 
   await test.step('add water to the booking on the Payments tab, then pay for it', async () => {
     await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
-    const row = page.locator('.pay-item', { hasText: 'E2E Customer' });
+    const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
     await row.locator('summary').click();
     await row.getByRole('button', { name: /Add a water bottle/ }).click();
     await expect(notice).toContainText('1 bottle');
