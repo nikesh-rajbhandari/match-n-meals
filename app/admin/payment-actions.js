@@ -7,6 +7,8 @@ import { parseRs, parseDiscount } from '@/lib/money';
 import { rs, spans, bookingRef, TZ } from '@/lib/config';
 
 // Payments tab actions. Messages name the booking code, not the customer: ?msg= ends up in URLs and request logs.
+// Each reads the bill alongside the login check (each query is a round trip to the database); both are reads, and nothing
+// is written or returned before the check passes.
 const METHODS = ['cash', 'qr'];
 const note = (form) => String(form.get('note') ?? '').trim().slice(0, 200) || null;
 const done = (form, msg, err) => { revalidatePath('/admin'); redirect(backTo(form, msg, err)); };
@@ -17,11 +19,10 @@ const done = (form, msg, err) => { revalidatePath('/admin'); redirect(backTo(for
 // One discount per bill (see moneyFor): a new value replaces it (the old one is voided, not deleted), blank removes it. Percent discounts store "10%" first in the note;
 // the Payments tab reads it back to show the % and preselect the switch.
 export async function recordPayment(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
   const method = String(form.get('method'));
   const input = String(form.get('discount') ?? '').trim(), pct = form.get('unit') === 'pct';
-  const m = await moneyFor(Number(form.get('ref')));
   if (!m) return done(form, 'That booking no longer exists', true);
   const { ref, refs } = m;
   if (!m.total) return done(form, 'This booking is cancelled, so there’s nothing to record', true);
@@ -49,9 +50,9 @@ export async function recordPayment(form) {
 // Undo a premature Confirm Payment: voids the booking's latest payment (kept, with who and when) so it's due again.
 // The discount stays (the popup prefills it, so it can be changed before confirming again).
 export async function unconfirmPayment(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const { ref, refs } = await moneyFor(Number(form.get('ref'))) ?? {};
+  const { ref, refs } = m ?? {};
   const [p] = refs ? await sql`update payments set voided_by = ${me.name}, voided_at = now()
     where id = (select max(id) from payments where ref = any(${refs}::int[]) and kind = 'payment' and voided_at is null)
     returning amount` : [];
@@ -61,10 +62,9 @@ export async function unconfirmPayment(form) {
 
 // Money back to the customer: what a cancelled booking still holds, or what was overpaid.
 export async function refund(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const amount = parseRs(form.get('amount')), method = String(form.get('method'));
-  const m = await moneyFor(Number(form.get('ref'))), ref = m?.ref;
+  const amount = parseRs(form.get('amount')), method = String(form.get('method')), ref = m?.ref;
   const max = m ? Math.max(m.held, -m.due) : 0;
   if (!max) return done(form, 'There’s nothing to refund on this booking', true);
   if (!amount || amount > max) return done(form, `Enter a refund up to ${rs(max)}`, true);
@@ -76,9 +76,9 @@ export async function refund(form) {
 
 // Undo a mistyped refund: voids the bill's latest refund (kept, crossed out, with who and when).
 export async function undoRefund(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const { ref, refs } = await moneyFor(Number(form.get('ref'))) ?? {};
+  const { ref, refs } = m ?? {};
   const [r] = refs ? await sql`update payments set voided_by = ${me.name}, voided_at = now()
     where id = (select max(id) from payments where ref = any(${refs}::int[]) and kind = 'refund' and voided_at is null)
     returning amount` : [];
@@ -89,9 +89,8 @@ export async function undoRefund(form) {
 // Unpaid bills only: cancels every booking on the bill (kept as cancelled, with who and when) and frees the slots.
 // A bill with money on it goes the long way (Unconfirm or Refund first), so no payment is ever lost track of.
 export async function cancelBill(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const m = await moneyFor(Number(form.get('ref')));
   if (!m) return done(form, 'That booking no longer exists', true);
   if (m.state !== 'unpaid') return done(form, `${bookingRef(m.ref)} has money recorded on it. Unconfirm or refund it first.`, true);
   if (m.bottles) return done(form, `${bookingRef(m.ref)} has water on it. Record the payment, or remove the water on the Bookings tab first.`, true);
@@ -104,9 +103,8 @@ export async function cancelBill(form) {
 // Elapsed bookings the customer didn't come to: the whole bill becomes no_show (with who and when). Whatever was paid
 // (usually the deposit) is kept, and nothing more is owed.
 export async function markNoShow(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const m = await moneyFor(Number(form.get('ref')));
   if (!m) return done(form, 'That booking no longer exists', true);
   if (m.due <= 0) return done(form, `${bookingRef(m.ref)} has nothing left to pay`, true);
   if (m.bottles) return done(form, `${bookingRef(m.ref)} had water, so they came. Record the payment instead.`, true);
@@ -123,9 +121,8 @@ export async function markNoShow(form) {
 // Undo a mistaken No-show: the bill's bookings are approved again (who and when go in changed_by/changed_at) and what's
 // left is due again. Refused if someone has since booked one of those hours.
 export async function undoNoShow(form) {
-  const me = await isAdmin();
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
   if (!me) return;
-  const m = await moneyFor(Number(form.get('ref')));
   if (m?.state !== 'noshow') return done(form, 'That booking isn’t a no-show', true);
   try {
     await sql`update bookings set status = 'approved', changed_by = ${me.name}, changed_at = now()
