@@ -22,6 +22,7 @@ import PasswordInput from './PasswordInput';
 import Staff from './Staff';
 import History from './History';
 import SubmitButton from './SubmitButton';
+import Tabs from './Tabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,11 +102,7 @@ export default async function Admin({ searchParams }) {
           </form>
         </div>
       </div>
-      <nav className={`seg admin-tabs${me.role === 'owner' ? ' three' : ''}`} aria-label="Section">
-        <Link href="/admin" aria-current={tab === 'bookings' ? 'page' : undefined}>Bookings</Link>
-        <Link href="/admin?tab=payments" aria-current={tab === 'payments' ? 'page' : undefined}>Payments</Link>
-        {me.role === 'owner' && <Link href="/admin?tab=staff" aria-current={tab === 'staff' ? 'page' : undefined}>Settings</Link>}
-      </nav>
+      <Tabs tab={tab} owner={me.role === 'owner'} />
       {(q.msg || q.err) && <Notice key={q.msg || q.err} text={q.msg || q.err} error={!!q.err} />}
     </>
   );
