@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Icon from '@/app/Icon';
 import { saveSubscription, removeSubscription, sendTest } from './push-actions';
+import { SW_URL } from './Refresher';
 
 const key = () => {
   const b64 = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -38,7 +39,7 @@ export default function Notifications() {
     // fallback from sw.js when it can't navigate this window itself (window not yet controlled by it)
     const onMessage = (e) => { if (e.data?.type === 'open' && e.data.url?.startsWith(location.origin + '/admin')) location.assign(e.data.url); };
     navigator.serviceWorker.addEventListener('message', onMessage);
-    navigator.serviceWorker.register('/sw.js', { scope: '/admin', updateViaCache: 'none' })
+    navigator.serviceWorker.register(SW_URL, { scope: '/admin', updateViaCache: 'none' })
       .then((reg) => reg.pushManager.getSubscription())
       .then((sub) => setState(Notification.permission === 'denied' ? 'blocked' : sub ? 'on' : 'off'))
       .catch(() => setState('unsupported'));

@@ -427,3 +427,8 @@ details[open] > .fold-sum::after { transform: rotate(-135deg); }
 .fold-sum:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .fold-sec > :not(summary) { margin: 0 16px 16px; }
 
+
+/* admin: a saved screen (or one left in the background) is on show while fresh data loads. Thin, above everything, no motion. */
+.saved-bar { position: fixed; z-index: 35; top: 0; left: 0; right: 0; margin: 0; padding: calc(env(safe-area-inset-top) + 2px) 12px 3px;
+  background: var(--accent-soft); color: var(--ink); font-size: .78rem; text-align: center; font-variant-numeric: tabular-nums; }
+.saved-bar:empty { padding: 0; } /* stays in the page (empty) so screen readers announce it when it fills */

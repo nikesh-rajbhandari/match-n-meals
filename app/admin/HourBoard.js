@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fmtHour } from '@/lib/config';
 import SubmitButton from './SubmitButton';
+import { recall, remember } from './memory';
 
 // 13 -> "1 - 2 PM"; AM/PM shown once unless the block crosses noon ("11 AM - 12 PM"). Short enough for two chips per row.
 const hourSpan = (h) => {
@@ -27,9 +28,26 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
       .then((sub) => setPush(sub?.endpoint ?? '')).catch(() => {});
   }, []);
 
+  // A booking half-typed when the app was closed (a call came in, iOS dropped the app) comes back on the same court and day.
+  const [draft, setDraft] = useState(null);
+  useEffect(() => {
+    const d = recall('draft');
+    if (d?.court !== court || d.date !== date || selected !== null) return;
+    const free = new Set(slots.filter((s) => s.state === 'free').map((s) => s.h));
+    if (!d.hours.some((h) => free.has(h))) return;
+    setDraft(d);
+    setPicked(d.hours.filter((h) => free.has(h)));
+  }, []);
+  const saveDraft = (e) => {
+    if (block) return;
+    const f = new FormData(e.currentTarget), name = f.get('name'), phone = f.get('phone');
+    remember('draft', name || phone ? { court, date, hours: f.getAll('hours').map(Number), name, phone } : null);
+  };
+
   const toggle = (h) => {
     const next = picked.includes(h) ? picked.filter((x) => x !== h) : [...picked, h].sort((a, b) => a - b);
     setPicked(next);
+    if (!next.length) remember('draft', null); // closed the form on purpose
     // the form only appears on the first pick; phones have it below the grid, so bring it into view once it's drawn
     if (!picked.length && next.length) requestAnimationFrame(() => {
       if (panel.current?.getBoundingClientRect().top > innerHeight) panel.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -66,7 +84,7 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
       {/* nothing until an hour is tapped: a booked hour shows its details, a free one opens the add form */}
       {(showDetail || picked.length > 0) && <aside className="slot-detail" id="detail" ref={panel} aria-live="polite">
         {showDetail ? detail : (
-          <form action={addAction} className="form" autoComplete="off">
+          <form action={addAction} className="form" autoComplete="off" onInput={saveDraft} onSubmit={() => remember('draft', null)}>
             {canBlock && ( // owners only
               <div className="seg" role="radiogroup" aria-label="Add">
                 <label><input type="radio" name="mode" value="book" checked={!block} onChange={() => setMode('book')} />Booking</label>
@@ -83,8 +101,8 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
             {block ? (
               <label>Reason<input key="reason" name="name" required maxLength={100} autoComplete="off" placeholder="e.g. Maintenance…" /></label>
             ) : <>
-              <label>Name<input key="name" name="name" required maxLength={100} autoComplete="off" placeholder="Customer name…" /></label>
-              <label>Phone<input name="phone" type="tel" inputMode="tel" required maxLength={20} autoComplete="off" placeholder="98XXXXXXXX…" /></label>
+              <label>Name<input key="name" name="name" required maxLength={100} autoComplete="off" placeholder="Customer name…" defaultValue={draft?.name} /></label>
+              <label>Phone<input name="phone" type="tel" inputMode="tel" required maxLength={20} autoComplete="off" placeholder="98XXXXXXXX…" defaultValue={draft?.phone} /></label>
             </>}
             <fieldset className="hour-picks">
               <legend>Time <span className="muted">(pick one or more)</span></legend>

@@ -22,6 +22,8 @@ import PasswordInput from './PasswordInput';
 import Staff from './Staff';
 import History from './History';
 import SubmitButton from './SubmitButton';
+import Tabs from './Tabs';
+import Forget from './Forget';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +71,7 @@ export default async function Admin({ searchParams }) {
     const err = q.bad ? { 'aria-describedby': 'login-err' } : {};
     return (
       <section className="section login">
+        <Forget />
         <div className="panel">
           <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <form action={login} className="form">
@@ -86,26 +89,25 @@ export default async function Admin({ searchParams }) {
     );
   }
 
+  // data-snap (render time) marks a logged-in admin page: the service worker saves only those for instant launches,
+  // and Refresher compares `at` with the clock to tell a saved screen from fresh data
+  const at = Date.now();
   const head = (tab) => (
     <>
-      <div className="admin-head">
+      <div className="admin-head" data-snap={at}>
         <div className="who">
           <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <small className="muted clip">Logged in as {me.name}</small>
         </div>
         <div className="admin-tools">
-          <Refresher />
+          <Refresher at={at} />
           <Notifications />
           <form action={logout}>
             <button className="icon-btn logout" aria-label="Log out" title="Log out"><Icon name="logout" /></button>
           </form>
         </div>
       </div>
-      <nav className={`seg admin-tabs${me.role === 'owner' ? ' three' : ''}`} aria-label="Section">
-        <Link href="/admin" aria-current={tab === 'bookings' ? 'page' : undefined}>Bookings</Link>
-        <Link href="/admin?tab=payments" aria-current={tab === 'payments' ? 'page' : undefined}>Payments</Link>
-        {me.role === 'owner' && <Link href="/admin?tab=staff" aria-current={tab === 'staff' ? 'page' : undefined}>Settings</Link>}
-      </nav>
+      <Tabs tab={tab} owner={me.role === 'owner'} />
       {(q.msg || q.err) && <Notice key={q.msg || q.err} text={q.msg || q.err} error={!!q.err} />}
     </>
   );
