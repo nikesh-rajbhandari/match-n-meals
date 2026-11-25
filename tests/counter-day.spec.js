@@ -34,6 +34,13 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   const [{ amount: water } = {}] = await sql`select amount from prices where item = 'water'`;
   test.skip(!water, 'set a water price on the Settings tab first');
   const notice = page.locator('.notice');
+  // A production build's service worker shows a saved copy of the page first and refreshes it: wait for data rendered
+  // after this load started (data-snap = server render time; same clock, local server).
+  const open = async (url) => {
+    const t = Date.now();
+    await page.goto(url);
+    await page.waitForFunction((t) => Number(document.querySelector('[data-snap]')?.dataset.snap) >= t, t);
+  };
   const taken = async (label) => rupees(await page.locator('.pay-totals.taken div', { hasText: label }).locator('dd').innerText());
 
   await test.step('log in', async () => {
@@ -45,7 +52,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   });
 
   await test.step('book a walk-in', async () => {
-    await page.goto(`/admin?court=pickleball&date=${DAY}`);
+    await open(`/admin?court=pickleball&date=${DAY}`);
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0); // the form waits for an hour to be tapped
     await page.locator('.slot.free', { hasText: '7:00' }).first().click();
     await expect(page.getByRole('checkbox', { name: '7 - 8 AM' })).toBeChecked();
@@ -60,7 +67,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     const free = hours().includes(h) && (await sql`select c from unnest(array['pickleball', 'basketball']) c
       where not exists (select 1 from bookings where court = c and date = ${t} and hour = ${h} and status in ('approved', 'blocked', 'pending'))`)[0]?.c;
     if (!free) return test.info().annotations.push({ type: 'skipped step', description: 'no court free this hour: water counter not checked' });
-    await page.goto(`/admin?court=${free}&date=${t}`);
+    await open(`/admin?court=${free}&date=${t}`);
     await page.locator('.slot.free:not(.past)').first().click(); // the first free hour that hasn't passed is this one
     await page.getByLabel('Name', { exact: true }).fill(`${TAG} Player`);
     await page.getByLabel('Phone').fill('9800000001');
@@ -73,11 +80,11 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     await expect(card.locator('.water b')).toHaveText('0');
   });
 
-  await page.goto('/admin?tab=payments');
+  await open('/admin?tab=payments');
   const cash0 = await taken('Cash');
 
   await test.step('record the booking’s payment', async () => {
-    await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
+    await open(`/admin?tab=payments&date=${DAY}&show=all`);
     const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
     await expect(row.getByRole('button', { name: 'Record Payment' })).toBeHidden(); // bills start collapsed
     await row.locator('summary').click();
@@ -88,12 +95,12 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   });
 
   await test.step('Taken counts it today, not on the booking date', async () => {
-    await page.goto('/admin?tab=payments');
+    await open('/admin?tab=payments');
     expect(await taken('Cash')).toBe(cash0 + 1500);
   });
 
   await test.step('add water to the booking on the Payments tab, then pay for it', async () => {
-    await page.goto(`/admin?tab=payments&date=${DAY}&show=all`);
+    await open(`/admin?tab=payments&date=${DAY}&show=all`);
     const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
     await row.locator('summary').click();
     await row.getByRole('button', { name: /Add a water bottle/ }).click();
@@ -105,7 +112,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     await page.getByRole('button', { name: 'Confirm Payment' }).click();
     await expect(notice).toContainText(/Recorded Rs.\d/);
     await expect(row.locator('.status')).toHaveText('Paid');
-    await page.goto('/admin?tab=payments');
+    await open('/admin?tab=payments');
     expect(await taken('Cash')).toBe(cash0 + 1500 + 2 * water);
   });
 });
