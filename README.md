@@ -52,3 +52,5 @@ line). `npm run migrate` applies the files a database hasn't had yet, each in on
 2. https://vercel.com/new → import the repo.
 3. Add env vars `DATABASE_URL`, `ADMIN_USERNAME` (optional) and `ADMIN_PASSWORD` → Deploy. Keep `ADMIN_PASSWORD` long and
    private: it's the owner key.
+4. `vercel.json` runs the functions in `sin1` (Singapore), next to the Neon database (`ap-southeast-1`): every query is one
+   round trip, ~220 ms from the default US region, a few ms from Singapore.
