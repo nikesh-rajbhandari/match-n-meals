@@ -7,6 +7,11 @@ const DEV = V === 'dev'; // next dev: file names aren't hashed and change on eve
 // chunk names and server action IDs mean nothing to the new server).
 const OFFLINE_CACHE = `mnm-offline-${V}`, FILES = `mnm-files-${V}`, SCREENS = `mnm-screens-${V}`, OFFLINE = '/offline.html';
 const SKIP = ['msg', 'err', 'open']; // one-off params: /admin?msg=Booked is the same screen as /admin
+// A saved screen is shown before the server has checked the login (this worker can't read the httpOnly cookie), so keep
+// the exposure small: screens expire after a shift, the owners-only Who Took It page is never saved, and the moment the
+// server answers a page load with the login page (logged out, password changed, account disabled) they're all dropped.
+const MAX_AGE = 12 * 60 * 60 * 1000;
+const PRIVATE = (u) => u.searchParams.get('view') === 'staff';
 
 // Take over right away (also on updates), so open admin windows are controlled and can be navigated from a notification tap.
 self.addEventListener('install', (event) => event.waitUntil(caches.open(OFFLINE_CACHE).then((c) => c.add(OFFLINE)).then(() => self.skipWaiting())));
@@ -42,15 +47,19 @@ async function load(event) {
   // Next reloads the page when the server runs a newer build; the update started at launch brings that build, so
   // wait for it rather than show the old screen again.
   await updating.get(key);
-  const saved = await caches.match(key, { cacheName: SCREENS });
+  const hit = await caches.match(key, { cacheName: SCREENS });
+  const saved = hit && Date.now() - Number(hit.headers.get('x-saved-at')) < MAX_AGE ? hit : null;
   const net = fetch(req);
   const save = net.then(async (res) => {
-    const clean = SKIP.every((k) => !new URL(req.url).searchParams.has(k)); // a ?msg= page would show its message again
-    if (res.status !== 200 || !clean || !(res.headers.get('content-type') || '').includes('text/html')) return;
+    const u = new URL(req.url), clean = SKIP.every((k) => !u.searchParams.has(k)); // a ?msg= page would show its message again
+    if (res.status !== 200 || !(res.headers.get('content-type') || '').includes('text/html')) return;
     const html = await res.clone().text();
+    // the login page instead of an admin page: the session is over, forget every saved screen now
+    if (!SNAP.test(html)) { wiped++; return caches.delete(SCREENS); }
+    if (!clean || PRIVATE(u) || run !== wiped) return;
     // server-timing: lets the page see it was shown from here (Refresher.js), so it refreshes at once however recent
-    const headers = { 'content-type': 'text/html; charset=utf-8', 'server-timing': 'saved' };
-    if (SNAP.test(html) && run === wiped) await (await caches.open(SCREENS)).put(key, new Response(html, { headers }));
+    const headers = { 'content-type': 'text/html; charset=utf-8', 'server-timing': 'saved', 'x-saved-at': String(Date.now()) };
+    await (await caches.open(SCREENS)).put(key, new Response(html, { headers }));
   }).catch(() => { failedAt = Date.now(); });
   updating.set(key, save);
   save.then(() => updating.get(key) === save && updating.delete(key));
