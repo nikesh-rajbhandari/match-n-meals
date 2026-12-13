@@ -59,7 +59,10 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
   const isOpen = picked.length > 0;
   useEffect(() => {
     const d = sheet.current;
-    if (isOpen && !d.open) d.showModal();
+    if (isOpen && !d.open) { // touch screens: the title takes focus, so the keyboard waits for a tap on a field (see Popup.js)
+      d.querySelector('#book-title').autofocus = matchMedia('(pointer: coarse)').matches;
+      d.showModal();
+    }
     if (!isOpen && d.open) d.close();
   }, [isOpen]);
   const closed = () => { setPicked([]); setPkgId(''); setDisc(''); remember('draft', null); };
@@ -119,7 +122,7 @@ export default function HourBoard({ children, slots, query, selected, detail, ad
       <dialog ref={sheet} className="popup book-pop" aria-labelledby="book-title" onClose={(e) => e.target === e.currentTarget && closed()}
         onClick={(e) => e.target === sheet.current && sheet.current.close()}>
         {isOpen && <div className="popup-body admin-pop">
-          <h2 id="book-title">{block ? `Block ${courtLabel}` : `${recording ? 'Record' : 'Book'} ${courtLabel}`}</h2>
+          <h2 id="book-title" tabIndex={-1}>{block ? `Block ${courtLabel}` : `${recording ? 'Record' : 'Book'} ${courtLabel}`}</h2>
           <p>{new Date(`${date}T00:00Z`).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</p>
           <form action={addAction} className="form" autoComplete="off" onInput={saveDraft} onSubmit={() => remember('draft', null)}>
             {canBlock && ( // owners only

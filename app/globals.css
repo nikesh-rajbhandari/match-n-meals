@@ -419,6 +419,7 @@ textarea { resize: vertical; }
 .admin-pop { text-align: left; }
 .admin-pop > p { text-align: center; }
 .admin-pop h2 { text-align: center; font-size: 1.4rem; }
+.popup h2:focus-visible { outline: none; } /* a title focused on open (touch screens, Popup.js), not a control */
 .admin-pop .label { margin: 20px 0 8px; }
 .admin-pop form:not([method="dialog"]) .btn { margin-top: 24px; } /* React gives server-action forms method="POST" */
 .admin-pop form[method="dialog"] .btn, .admin-pop > .btn.ghost:last-child { margin-top: 8px; } /* Cancel / Close, under the main button */
