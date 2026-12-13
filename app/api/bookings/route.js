@@ -5,7 +5,7 @@ import { isDate } from '@/lib/dates';
 
 // GET /api/bookings?court=pickleball&date=2026-10-01 -> { taken: [7], held: [], closed: [12] }, staff only.
 // taken = booked; held = old website requests still pending; closed = blocked by the venue. None are free.
-// Used by the Change Date / Time popup (MoveForm.js) to offer only free hours.
+// Used by the Edit popup (EditForm.js) to offer only free hours.
 export async function GET(req) {
   if (!(await isAdmin())) return Response.json({ error: 'Log in first' }, { status: 401 });
   const { searchParams } = new URL(req.url);

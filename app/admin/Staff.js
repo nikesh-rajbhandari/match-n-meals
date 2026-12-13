@@ -4,21 +4,21 @@ import ConfirmButton from './ConfirmButton';
 import Popup from './Popup';
 import PasswordInput from './PasswordInput';
 import SubmitButton from './SubmitButton';
-import { addStaff, editStaff, changeStaff, setPrices } from './staff-actions';
-import { ITEMS } from '@/lib/prices';
+import { addStaff, editStaff, changeStaff, setPrices, savePackage } from './staff-actions';
+import { ITEMS, getPackages } from '@/lib/prices';
 import { rs } from '@/lib/config';
 
-// Owners only (page.js checks), the Settings tab: prices, and who can log in to the admin (add / edit / disable them).
-// Each section folds to one line; ?open=prices|staff|add opens one (every form posts back to its own section).
+// Owners only (page.js checks), the Settings tab: prices, combo packages, and who can log in to the admin (add / edit / disable them).
+// Each section is one line that opens in a popup; ?open=prices|packages|staff|add opens one (every form posts back to its own section).
 export default async function Staff({ me, open }) {
-  const [priceRows, staff] = await Promise.all([ // side by side: each query is a round trip to the database
+  const [priceRows, staff, packages] = await Promise.all([ // side by side: each query is a round trip to the database
     sql`select * from prices`,
     sql`select id, username, name, role, env_owner, active, created_at, coalesce(locked_until > now(), false) as locked
       from admins order by active desc, role, lower(name)`,
+    getPackages(),
   ]);
   const prices = Object.fromEntries(priceRows.map((p) => [p.item, p]));
   const Back = ({ to }) => <input type="hidden" name="back" value={`/admin?tab=staff&open=${to}`} />;
-  const rsPer = (k) => (prices[k] ? `${rs(prices[k].amount)}${ITEMS[k].unit === 'bottle' ? ' / bottle' : ''}` : 'not set');
   const off = staff.filter((a) => !a.active).length;
   const Change = ({ a, set, label, confirm, danger }) => (
     <form action={changeStaff}>
@@ -26,6 +26,30 @@ export default async function Staff({ me, open }) {
       {confirm ? <ConfirmButton className={`btn small ghost${danger ? ' danger' : ''}`} message={confirm}>{label}</ConfirmButton>
         : <button className="btn small ghost">{label}</button>}
     </form>
+  );
+
+  // a one-line row that opens the section in a popup; ?open=<id> opens it on load (each form posts back to its section)
+  const Section = ({ id, title, note, children }) => (
+    <Popup className="fold-sum" open={open === id} title={title} close="Close" label={<>
+      <span className="admin-h">{title}</span>{note && <span className="muted">{note}</span>}
+    </>}>{children}</Popup>
+  );
+
+  // Add Package and Edit share these; p = id prefix, k = the package being edited
+  const court = prices.pickleball?.amount;
+  const PackageFields = ({ p, k }) => (
+    <>
+      {k && <input type="hidden" name="id" value={k.id} />}
+      <label htmlFor={`${p}-name`}>Name</label>
+      <input id={`${p}-name`} name="name" required maxLength={60} defaultValue={k?.name} autoComplete="off" placeholder="e.g. Couple Package…" />
+      <label htmlFor={`${p}-food`}>Food included <span className="muted">(optional)</span></label>
+      <textarea id={`${p}-food`} name="food" maxLength={200} rows={5} defaultValue={k?.food} placeholder="e.g. 2 plates momo, 2 soft drinks…" />
+      <label htmlFor={`${p}-price`}>Price <span className="muted">· Rs, court and food</span></label>
+      <input id={`${p}-price`} name="price" required inputMode="numeric" spellCheck={false} defaultValue={k?.price ?? ''} placeholder="e.g. 2400…"
+        aria-describedby={`${p}-price-hint`} />
+      <small id={`${p}-price-hint`} className="muted hint">Always 1 hour on either court{court ? ` (court alone is ${rs(court)})` : ''}. Never discounted.</small>
+      <label className="check"><input type="checkbox" name="on_sale" defaultChecked={k?.on_sale ?? true} /> On sale</label>
+    </>
   );
 
   // Add Staff and Edit share these; p = id prefix (one Edit popup per row), a = the account being edited
@@ -48,11 +72,7 @@ export default async function Staff({ me, open }) {
 
   return (
     <div className="fold-list">
-      <details className="fold-sec" open={open === 'prices'}>
-        <summary className="fold-sum">
-          <h2 className="admin-h">Prices</h2>
-          <span className="muted">{Object.keys(ITEMS).map((k) => `${ITEMS[k].label} ${rsPer(k)}`).join(' · ')}</span>
-        </summary>
+      <Section id="prices" title="Prices">
         <form action={setPrices} className="form" autoComplete="off">
           <Back to="prices" />
           {Object.entries(ITEMS).map(([k, { label, unit }]) => (
@@ -68,13 +88,44 @@ export default async function Staff({ me, open }) {
           <small className="muted hint">New prices apply to new bookings and water from now on. Existing bookings keep the price they were made at.</small>
           <SubmitButton className="btn" pendingLabel="Saving…">Save Prices</SubmitButton>
         </form>
-      </details>
+      </Section>
 
-      <details className="fold-sec" open={open === 'staff'}>
-        <summary className="fold-sum">
-          <h2 className="admin-h">Staff</h2>
-          <span className="muted">{staff.length - off} active{off > 0 && ` · ${off} disabled`}</span>
-        </summary>
+      <Section id="packages" title="Combo Packages">
+        {packages.length > 0 && <ul className="requests">
+          {packages.map((k) => (
+            <li key={k.id} className="request staff-row">
+              <div className="request-who">
+                <strong className="clip">{k.name}</strong>
+                <span><b>{rs(k.price)}</b> <span className="muted">· 1 hour, either court</span></span>
+                {k.food && <span className="muted">{k.food}</span>}
+                {k.updated_by && <small className="age">Changed {stampFmt.format(new Date(k.updated_at))} by {k.updated_by}</small>}
+              </div>
+              <div className="staff-badges">
+                <span className={`status ${k.on_sale ? 'approved' : 'disabled'}`}>{k.on_sale ? 'On sale' : 'Off sale'}</span>
+              </div>
+              <div className="actions">
+                <Popup className="btn small ghost" label="Edit" title="Edit Package">
+                  <form action={savePackage} className="form" autoComplete="off">
+                    <Back to="packages" />
+                    <PackageFields p={`k${k.id}`} k={k} />
+                    <SubmitButton className="btn" pendingLabel="Saving…">Save Package</SubmitButton>
+                  </form>
+                </Popup>
+              </div>
+            </li>
+          ))}
+        </ul>}
+        {!packages.length && <p className="muted">None yet. A package is 1 hour of court plus food, for one price.</p>}
+        <Popup className="btn" label="+ Add Package" title="Add Package">
+          <form action={savePackage} className="form" autoComplete="off">
+            <Back to="packages" />
+            <PackageFields p="k" />
+            <SubmitButton className="btn" pendingLabel="Adding…">Add Package</SubmitButton>
+          </form>
+        </Popup>
+      </Section>
+
+      <Section id="staff" title="Staff" note={`${staff.length - off} active${off > 0 ? ` · ${off} disabled` : ''}`}>
         <ul className="requests">
           {staff.map((a) => (
             <li key={a.id} className="request staff-row">
@@ -108,13 +159,9 @@ export default async function Staff({ me, open }) {
             </li>
           ))}
         </ul>
-      </details>
+      </Section>
 
-      <details className="fold-sec" open={open === 'add'}>
-        <summary className="fold-sum">
-          <h2 className="admin-h">Add Staff</h2>
-          <span className="muted">New login for someone at the counter</span>
-        </summary>
+      <Section id="add" title="Add Staff">
         <form action={addStaff} className="form" autoComplete="off">
           <Back to="add" />
           <Fields p="s" />
@@ -125,7 +172,7 @@ export default async function Staff({ me, open }) {
           </select>
           <SubmitButton className="btn" pendingLabel="Adding…">Add Staff</SubmitButton>
         </form>
-      </details>
+      </Section>
     </div>
   );
 }

@@ -17,7 +17,8 @@ const HELP = {
   unsupported: 'This browser can’t show push notifications. Use Chrome on Android, or Safari after adding the app to your Home Screen.',
 };
 
-// Header bell: one tap turns booking notifications on or off for this device; when on, a send icon fires a test.
+// Menu rows (Tabs.js): one tap turns booking notifications on or off for this device; when on, Send a test fires one.
+// Stays mounted while the menu is closed: it also forwards notification taps to the page (onMessage).
 // state: loading | ios-install | unsupported | blocked | off | on
 export default function Notifications() {
   const [state, setState] = useState('loading');
@@ -73,24 +74,13 @@ export default function Notifications() {
   const on = state === 'on', canToggle = on || state === 'off';
   return (
     <>
-      {on && (
-        <button type="button" className="icon-btn" onClick={test} disabled={busy} aria-label="Send a test notification" title="Send a test notification">
-          <Icon name="send" />
-        </button>
-      )}
-      <button type="button" className={`icon-btn bell${on ? ' on' : ''}${canToggle ? '' : ' warn'}`} disabled={busy}
-        onClick={canToggle ? (on ? turnOff : turnOn) : () => setNote(HELP[state])}
-        aria-pressed={canToggle ? on : undefined}
-        aria-label={on ? 'Booking notifications are on for this device' : canToggle ? 'Turn on booking notifications' : 'Booking notifications unavailable'}
-        title={on ? 'Notifications on (tap to turn off)' : canToggle ? 'Turn on notifications' : 'Notifications unavailable'}>
+      <button type="button" className={`menu-item${on ? ' on' : ''}`} disabled={busy}
+        onClick={canToggle ? (on ? turnOff : turnOn) : () => setNote(HELP[state])} aria-pressed={canToggle ? on : undefined}>
         <Icon name={on ? 'bell' : 'bell-off'} />
+        <span>Booking Notifications<small>{on ? 'On for this device · tap to turn off' : canToggle ? 'Off · tap to turn on' : 'Unavailable here · tap for why'}</small></span>
       </button>
-      {note && (
-        <div className="notice" role="status">
-          <p>{note}</p>
-          <button type="button" className="notice-close" aria-label="Dismiss message" onClick={() => setNote(null)}><span aria-hidden="true">×</span></button>
-        </div>
-      )}
+      {on && <button type="button" className="menu-item" onClick={test} disabled={busy}><Icon name="send" /><span>Send a Test Notification</span></button>}
+      <p className="menu-note" role="status">{note}</p>
     </>
   );
 }

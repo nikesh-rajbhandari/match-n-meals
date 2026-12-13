@@ -54,8 +54,8 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   await test.step('book a walk-in', async () => {
     await open(`/admin?court=pickleball&date=${DAY}`);
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0); // the form waits for an hour to be tapped
-    await page.locator('.slot.free', { hasText: '7:00' }).first().click();
-    await expect(page.getByRole('checkbox', { name: '7 - 8 AM' })).toBeChecked();
+    await page.locator('.slot.free', { hasText: /\b7\sAM/ }).first().click();
+    await expect(page.locator('.time-btn')).toContainText(/7 - 8\sAM/); // the tapped hour, as a tag
     await page.getByLabel('Name', { exact: true }).fill(`${TAG} Customer`);
     await page.getByLabel('Phone').fill('9800000000');
     await page.getByRole('button', { name: 'Add Booking (1 hour)' }).click();
@@ -87,7 +87,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
     await open(`/admin?tab=payments&date=${DAY}&show=all`);
     const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
     await expect(row.getByRole('button', { name: 'Record Payment' })).toBeHidden(); // bills start collapsed
-    await row.locator('summary').click();
+    await row.locator('.pay-sum').click();
     await row.getByRole('button', { name: 'Record Payment' }).click();
     await page.getByRole('button', { name: 'Confirm Payment' }).click();
     await expect(notice).toContainText('Paid in full');
@@ -102,7 +102,7 @@ test('book, water, pay, Taken, water added on Payments', async ({ page }) => {
   await test.step('add water to the booking on the Payments tab, then pay for it', async () => {
     await open(`/admin?tab=payments&date=${DAY}&show=all`);
     const row = page.locator('.pay-item', { hasText: `${TAG} Customer` });
-    await row.locator('summary').click();
+    await row.locator('.pay-sum').click();
     await row.getByRole('button', { name: /Add a water bottle/ }).click();
     await expect(notice).toContainText('1 bottle');
     await row.getByRole('button', { name: /Add a water bottle/ }).click();

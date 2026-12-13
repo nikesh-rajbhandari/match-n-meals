@@ -27,7 +27,7 @@ export async function recordPayment(form) {
   const { ref, refs } = m;
   if (!m.total) return done(form, 'This booking is cancelled, so there’s nothing to record', true);
   if (!METHODS.includes(method)) return done(form, 'Pick cash or QR', true);
-  const { amount: off, error } = parseDiscount(input, m.court, pct); // court only, never water
+  const { amount: off, error } = parseDiscount(input, m.base, pct); // court-only time: never water or packages
   if (error) return done(form, error, true);
   const amount = m.total - off - m.paid;
   if (amount !== Number(form.get('expect'))) return done(form, `${bookingRef(ref)} changed while the popup was open. Check it and try again.`, true);
@@ -45,6 +45,24 @@ export async function recordPayment(form) {
     : ' · discount removed';
   await log(me.name, ref, `Recorded ${rs(amount)} ${method === 'qr' ? 'QR' : 'cash'} · paid in full${disc}`, changed && old.length > 0);
   done(form, `Recorded ${rs(amount)} on ${bookingRef(ref)}${off ? ` (after a ${rs(off)} discount)` : ''}. Paid in full.`);
+}
+
+// Payment popup on a booked hour (Bookings tab): any amount up to what's due, cash or QR, e.g. a deposit now and the rest
+// after the game. `expect` = the due amount the popup showed, so a payment recorded meanwhile on another device is refused
+// instead of counted twice.
+export async function addPayment(form) {
+  const [me, m] = await Promise.all([isAdmin(), moneyFor(Number(form.get('ref')))]);
+  if (!me) return;
+  const amount = parseRs(form.get('amount')), method = String(form.get('method'));
+  if (!m) return done(form, 'That booking no longer exists', true);
+  if (m.due !== Number(form.get('expect'))) return done(form, `${bookingRef(m.ref)} changed while the popup was open. Check it and try again.`, true);
+  if (m.due <= 0) return done(form, `${bookingRef(m.ref)} has nothing left to pay`, true);
+  if (!amount || amount > m.due) return done(form, `Enter an amount up to ${rs(m.due)}`, true);
+  if (!METHODS.includes(method)) return done(form, 'Pick cash or QR', true);
+  await sql`insert into payments (ref, kind, amount, method, note, created_by) values (${m.ref}, 'payment', ${amount}, ${method}, ${note(form)}, ${me.name})`;
+  const left = m.due - amount;
+  await log(me.name, m.ref, `Paid ${rs(amount)} ${method === 'qr' ? 'QR' : 'cash'} · ${left ? `${rs(left)} still due` : 'paid in full'}`);
+  done(form, `Recorded ${rs(amount)} on ${bookingRef(m.ref)}. ${left ? `${rs(left)} still due.` : 'Paid in full.'}`);
 }
 
 // Undo a premature Confirm Payment: voids the booking's latest payment (kept, with who and when) so it's due again.

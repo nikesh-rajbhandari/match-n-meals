@@ -1,11 +1,15 @@
 import Link from 'next/link';
+import { ViewTransition } from 'react';
+import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
-import { COURTS, hours, fmtHour, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
+import { COURTS, hours, fmtHour, span, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, hourNow, isDate, shortDay, stampFmt, weekOf } from '@/lib/dates';
 import { STATE } from '@/lib/money';
-import { cancel, move, addBooking, water, unblock } from './booking-actions';
+import { getPrices, getPackages } from '@/lib/prices';
+import { cancel, editBooking, addBooking, water, unblock } from './booking-actions';
+import { addPayment } from './payment-actions';
 import WaterCounter from './WaterCounter';
 import Icon from '@/app/Icon';
 import { isAdmin, logIn, endSession, billsOn, billKey } from '@/lib/admin';
@@ -16,7 +20,7 @@ import Notifications from './Notifications';
 import Notice from './Notice';
 import HourBoard from './HourBoard';
 import Popup from './Popup';
-import MoveForm from './MoveForm';
+import EditForm from './EditForm';
 import Refresher from './Refresher';
 import PasswordInput from './PasswordInput';
 import Staff from './Staff';
@@ -59,13 +63,46 @@ const ago = (b) => {
 };
 
 // One-tap WhatsApp confirmation to the customer from the admin app (it runs on the admin's phone, where WhatsApp is).
-// `due` = the whole bill's balance (all its hours and water, minus discount and payments).
-const waCustomer = (b, due) => waLink(waNumber(b.phone),
-  `Hi ${b.name}, your booking ${bookingRef(b.ref ?? b.id)} at Match & Meals is confirmed: ${COURTS[b.court]}, ${shortDay(b.day)}, ${fmtHour(b.hour)}. `
+// `due` = the whole bill's balance (all its hours and water, minus discount and payments); when = the booking's hours,
+// "5 - 7 PM"; pkg = its package, if any.
+const waCustomer = (b, when, due, pkg) => waLink(waNumber(b.phone),
+  `Hi ${b.name}, your booking ${bookingRef(b.ref ?? b.id)} at Match & Meals is confirmed: ${COURTS[b.court]}, ${shortDay(b.day)}, ${when}${pkg ? ` with the ${pkg.name}${pkg.food ? ` (${pkg.food})` : ''}` : ''}. `
   + `${due > 0 ? `Please pay ${rs(due)} at the counter.` : 'It’s fully paid.'} See you!`);
+
+// A tab's content. Switching tabs (the tab bar's links carry the 'tab' type) crossfades it; nothing else animates it:
+// not the 30 s refresh, not the redirect after a save.
+const TabBody = ({ children }) => (
+  <ViewTransition enter={{ tab: 'fade-in', default: 'none' }} exit={{ tab: 'fade-out', default: 'none' }} default="none">
+    <div>{children}</div>
+  </ViewTransition>
+);
 
 export default async function Admin({ searchParams }) {
   const q = await searchParams;
+  // view state lives in the URL: ?court=&date=&hour=
+  const t = today();
+  const court = COURTS[q.court] ? q.court : 'pickleball';
+  const date = isDate(q.date) ? q.date : t;
+  const hour = hours().includes(Number(q.hour)) ? Number(q.hour) : null;
+  const href = (o) => `/admin?${new URLSearchParams({ court, date, ...o })}`;
+  const here = href(hour === null ? {} : { hour });
+  // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance.
+  // Bills for today and the shown day load alongside (billsOn), so the page waits on the database once, plus History.
+  const load = () => Promise.all([
+    sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours,
+          array_agg(package_id) filter (where package_id is not null) as pkgs
+        from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
+        having ${hourNow()} = any(array_agg(hour)) order by court`,
+    sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
+    billsOn([...new Set([t, date])]),
+    getPrices(),
+    getPackages(),
+  ]);
+  // the Bookings tab starts loading beside the login check, not after it (one database round trip less per load and
+  // refresh); nothing it loads is shown unless the check passes. The other tabs load in their own components.
+  // (no login cookie at all: the login page, nothing to load)
+  const early = !['staff', 'payments'].includes(q.tab) && (await cookies()).has('admin') ? load() : null;
+  early?.catch(() => {}); // logged out: it's never awaited
   const me = await isAdmin();
   if (!me) {
     const err = q.bad ? { 'aria-describedby': 'login-err' } : {};
@@ -75,9 +112,8 @@ export default async function Admin({ searchParams }) {
         <div className="panel">
           <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <form action={login} className="form">
-            {/* autoFocus: the first field of the only form on the page */}
             <label htmlFor="username">Username</label>
-            <input id="username" name="username" required autoFocus autoComplete="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} {...err} />
+            <input id="username" name="username" required autoComplete="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} {...err} />
             <label htmlFor="password">Password</label>
             <PasswordInput id="password" name="password" required autoComplete="current-password" {...err} />
             {q.bad && <p className="err" id="login-err" role="alert">{q.bad}</p>}
@@ -99,38 +135,24 @@ export default async function Admin({ searchParams }) {
           <h1 translate="no">Match <span>&amp;</span> Meals</h1>
           <small className="muted clip">Logged in as {me.name}</small>
         </div>
-        <div className="admin-tools">
-          <Refresher at={at} />
-          <Notifications />
-          <form action={logout}>
-            <button className="icon-btn logout" aria-label="Log out" title="Log out"><Icon name="logout" /></button>
-          </form>
-        </div>
+        <Refresher at={at} />
       </div>
-      <Tabs tab={tab} owner={me.role === 'owner'} />
+      <Tabs tab={tab} owner={me.role === 'owner'} menu={<>
+        <Notifications />
+        <form action={logout}>
+          <button className="menu-item danger"><Icon name="logout" /><span>Log Out<small>{me.name}</small></span></button>
+        </form>
+      </>} />
       {(q.msg || q.err) && <Notice key={q.msg || q.err} text={q.msg || q.err} error={!!q.err} />}
     </>
   );
-  if (q.tab === 'staff' && me.role === 'owner') return <section className="section admin">{head('staff')}<Staff me={me} open={q.open} /></section>;
-  if (q.tab === 'payments') return <section className="section admin">{head('payments')}<Payments q={q} owner={me.role === 'owner'} /></section>;
+  if (q.tab === 'staff' && me.role === 'owner') return <section className="section admin">{head('staff')}<TabBody key="staff"><Staff me={me} open={q.open} /></TabBody></section>;
+  if (q.tab === 'payments') return <section className="section admin">{head('payments')}<TabBody key="payments"><Payments q={q} owner={me.role === 'owner'} /></TabBody></section>;
 
-  // view state lives in the URL: ?court=&date=&hour=
-  const t = today();
-  const court = COURTS[q.court] ? q.court : 'pickleball';
-  const date = isDate(q.date) ? q.date : t;
-  const hour = hours().includes(Number(q.hour)) ? Number(q.hour) : null;
-  const href = (o) => `/admin?${new URLSearchParams({ court, date, ...o })}`;
-  const here = href(hour === null ? {} : { hour });
+  const [cards, all, bills, prices, packages] = await (early ?? load()); // early: null when a staff member followed a Settings link
 
-  // In Progress: approved bookings with an hour on court right now, each with all its hours today and its bill's balance.
-  // Bills for today and the shown day load alongside (billsOn), so the page waits on the database once, plus History.
-  const [cards, all, bills] = await Promise.all([
-    sql`select coalesce(ref, id) as ref, court, min(name) as name, min(phone) as phone, array_agg(hour order by hour) as hours
-        from bookings where status = 'approved' and date = ${t} group by coalesce(ref, id), court
-        having ${hourNow()} = any(array_agg(hour)) order by court`,
-    sql`select *, date::text as day from bookings where court = ${court} and date = ${date} order by hour, changed_at`,
-    billsOn([...new Set([t, date])]),
-  ]);
+
+  const pk = Object.fromEntries(packages.map((k) => [k.id, k])); // every package, for bookings made with one now off sale
   const playing = cards.map((b) => ({ ...b, money: bills[billKey({ ...b, day: t })] ?? null }));
   const GONE = { cancelled: 'Cancelled', rejected: 'Rejected', no_show: 'No-show', unblocked: 'Unblocked' }; // kept for the record, slot is free
   const gone = all.filter((b) => GONE[b.status]);
@@ -138,6 +160,13 @@ export default async function Admin({ searchParams }) {
   const byHour = Object.fromEntries(day.map((b) => [b.hour, b]));
   const sel = hour === null ? null : byHour[hour] ?? null;
   const money = sel?.status === 'approved' ? bills[billKey(sel)] ?? null : null;
+  const selRef = sel && (sel.ref ?? sel.id);
+  const selHours = sel ? day.filter((b) => (b.ref ?? b.id) === selRef).map((b) => b.hour).sort((a, b) => a - b) : []; // the whole booking today
+  // this booking's court-only hours (not the package) at their booked price, and the rest of its bill's: Edit checks the
+  // discount against them as it's typed (the server checks again)
+  const ownRates = Object.fromEntries(day.filter((b) => (b.ref ?? b.id) === selRef && b.status === 'approved' && !b.package_id).map((b) => [b.hour, b.rate]));
+  const selPkg = sel && day.find((b) => (b.ref ?? b.id) === selRef && b.package_id)?.package_id; // the booking's package, if any
+  const discPct = money?.entries.find((e) => e.kind === 'discount')?.note?.match(/^([\d.]+)%/)?.[1]; // "10%" discounts, see recordPayment
   const owner = me.role === 'owner'; // owners also see each booking's History, and can block / unblock hours
   const history = sel && owner ? await sql`select * from activity where ref = any(${money?.refs ?? [sel.ref ?? sel.id]}::int[]) order by at, id` : [];
   const { days } = weekOf(t, date);
@@ -151,21 +180,11 @@ export default async function Admin({ searchParams }) {
   });
 
   const Back = () => <input type="hidden" name="back" value={here} />;
-  const Actions = ({ b }) => (
-    <div className="actions">
-      <form action={cancel}>
-        <Back /><input type="hidden" name="id" value={b.id} />
-        <ConfirmButton className="btn ghost danger"
-          message={`Cancel ${b.name}’s ${fmtHour(b.hour)} booking on ${shortDay(b.day)}? This frees the slot. It stays listed below the schedule.`}>
-          Cancel
-        </ConfirmButton>
-      </form>
-    </div>
-  );
 
   return (
     <section className="section admin">
       {head('bookings')}
+      <TabBody key="bookings">
 
       <h2 className="admin-h">In Progress {playing.length > 0 && <b className="count">{playing.length}</b>}</h2>
       {playing.length === 0 ? (
@@ -181,6 +200,7 @@ export default async function Admin({ searchParams }) {
               <div className="request-who">
                 <strong className="clip">{b.name}</strong>
                 <span className="request-contact"><a href={`tel:${b.phone}`}>{b.phone}</a></span>
+                {b.pkgs?.map((id, i) => <small key={i} className="pkg-food"><b>{pk[id]?.name}</b>{pk[id]?.food && `: ${pk[id].food}`}</small>)}
                 {b.money && <small className="age">
                   <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: t, show: 'all', open: b.money.ref })}#pay-${b.money.ref}`}>{STATE[b.money.state]}</Link>
                   {b.money.due > 0 && ` · due ${rs(b.money.due)}`}
@@ -196,11 +216,12 @@ export default async function Admin({ searchParams }) {
 
       <h2 className="admin-h">Schedule</h2>
       <div className="panel schedule">
-        <HourBoard key={`${court}-${date}-${hour}`} slots={slots} query={new URLSearchParams({ court, date }).toString()}
+        <HourBoard key={`${court}-${hour}`} /* not the date: a new day keeps the board, so its hours can slide in */ slots={slots} query={new URLSearchParams({ court, date }).toString()}
           selected={hour} back={href({})} addAction={addBooking} canBlock={owner} courtLabel={COURTS[court]} court={court} date={date}
+          packages={packages.filter((k) => k.on_sale).map(({ id, name, food, price }) => ({ id, name, food, price }))} rate={prices[court] ?? null}
           detail={sel?.status === 'blocked' ? (
             <>
-              <p className="label">{fmtHour(hour)} - {fmtHour(hour + 1)} <span className="status blocked">Blocked</span></p>
+              <p className="label">{span(hour, hour + 1)} <span className="status blocked">Blocked</span></p>
               <h3 className="clip">{sel.name}</h3>
               <dl>
                 <dt>Blocked</dt><dd>{stampFmt.format(new Date(sel.created_at))} <span className="muted">by {sel.created_by}</span></dd>
@@ -216,13 +237,15 @@ export default async function Admin({ searchParams }) {
             </>
           ) : sel && (
             <>
-              <p className="label">{fmtHour(hour)} - {fmtHour(hour + 1)} <span className="status approved">Booked</span></p>
+              <p className="label">{spans(selHours)} <span className="status approved">Booked</span></p>
               <h3 className="clip">{sel.name}</h3>
               <dl>
                 <dt>Phone</dt><dd><a href={`tel:${sel.phone}`}>{sel.phone}</a></dd>
                 <dt>Code</dt><dd translate="no">{bookingRef(sel.ref ?? sel.id)}</dd>
+                {sel.package_id && <><dt>Package</dt><dd>{pk[sel.package_id]?.name} · {rs(sel.rate)}{pk[sel.package_id]?.food && <span className="muted"> · {pk[sel.package_id].food}</span>}</dd></>}
                 {money && <><dt>Payment</dt><dd>
                   <Link href={`/admin?${new URLSearchParams({ tab: 'payments', date: sel.day, show: 'all', open: money.ref })}#pay-${money.ref}`}>{STATE[money.state]}</Link>
+                  {money.paid > 0 && <span className="muted"> · paid {rs(money.paid)}</span>}
                   {money.due > 0 && <span className="muted"> · due {rs(money.due)}</span>}
                 </dd></>}
                 <dt>{sel.created_by ? 'Booked' : 'Requested'}</dt>
@@ -231,15 +254,56 @@ export default async function Admin({ searchParams }) {
                 {sel.changed_by && <><dt>Last changed</dt><dd>{stampFmt.format(new Date(sel.changed_at))} <span className="muted">by {sel.changed_by}</span></dd></>}
               </dl>
               <History entries={history} />
-              <Actions b={sel} />
-              {hour >= nowHour && (
-                <Popup className="btn ghost wa-btn" label="Change Date / Time" title="Change Date / Time">
-                  <p>{sel.name} · {shortDay(sel.day)}, {fmtHour(hour)} · <b translate="no">{bookingRef(sel.ref ?? sel.id)}</b></p>
-                  <MoveForm action={move} back={`${here}#detail`} id={sel.id} court={court} date={date} hour={hour} t={t} now={hourNow()} />
+              <div className="actions">
+                <Popup className="btn ghost" label={<><Icon name="edit" /> Edit</>} title="Edit Booking" guard>
+                  <p>{sel.name} · <b translate="no">{bookingRef(selRef)}</b></p>
+                  <EditForm action={editBooking} back={here} bookingRef={selRef} name={sel.name} phone={sel.phone} court={court} date={date}
+                    own={selHours} t={t} now={hourNow()} pkg={String(selPkg ?? '')} rate={prices[court] ?? null}
+                    packages={packages.filter((k) => k.on_sale || k.id === selPkg).map(({ id, name, food, price }) => ({ id, name, food, price }))}
+                    discount={discPct ?? (money?.discount ? String(money.discount) : '')} pct={!!discPct}
+                    ownRates={ownRates} otherBase={(money?.base ?? 0) - Object.values(ownRates).reduce((s, r) => s + r, 0)} />
+                </Popup>
+                <form action={cancel}>
+                  <Back /><input type="hidden" name="id" value={sel.id} />
+                  <ConfirmButton className="btn ghost danger"
+                    message={`Cancel ${sel.name}’s ${fmtHour(sel.hour)} booking on ${shortDay(sel.day)}? This frees the slot. It stays listed below the schedule.`}>
+                    <Icon name="cancel" /> Cancel
+                  </ConfirmButton>
+                </form>
+              </div>
+              {money?.due > 0 && (
+                <Popup className="btn wa-btn" label={money.paid > 0 ? 'Add Payment' : 'Payment'} title="Payment">
+                  <p>{sel.name} · <b translate="no">{bookingRef(money.ref)}</b></p>
+                  {/* read like the bill on the Payments tab: what it's made of, then what's off it and what's left */}
+                  <div className="bill">
+                    <dl>
+                      {money.pkg > 0 && <><dt>{pk[selPkg]?.name ?? 'Package'}</dt><dd>{rs(money.pkg)}</dd></>}
+                      {(money.bottles > 0 || money.pkg > 0) && money.base > 0 && <><dt>Court</dt><dd>{rs(money.base)}</dd></>}
+                      {money.bottles > 0 && <><dt>Water × {money.bottles}</dt><dd>{rs(money.water)}</dd></>}
+                      <dt>Total</dt><dd>{rs(money.total)}</dd>
+                    </dl>
+                    <dl>
+                      {money.discount > 0 && <><dt>Discount{discPct && ` (${discPct}%)`}</dt><dd>−{rs(money.discount)}</dd></>}
+                      {money.paid !== 0 && <><dt>Paid so far</dt><dd>−{rs(money.paid)}</dd></>}
+                      <dt className="payable">Still due</dt><dd className="payable">{rs(money.due)}</dd>
+                    </dl>
+                  </div>
+                  {/* any amount up to what's due: a deposit now, the rest later */}
+                  <form action={addPayment} className="form" autoComplete="off">
+                    <Back /><input type="hidden" name="ref" value={money.ref} /><input type="hidden" name="expect" value={money.due} />
+                    <label>Amount (Rs)<input name="amount" required inputMode="numeric" defaultValue={money.due} /></label>
+                    <p className="label" id={`pm-${money.ref}`}>Paid By</p>
+                    <div className="seg" role="radiogroup" aria-labelledby={`pm-${money.ref}`}>
+                      <label><input type="radio" name="method" value="cash" defaultChecked />Cash</label>
+                      <label><input type="radio" name="method" value="qr" />QR</label>
+                    </div>
+                    <label>Note <span className="muted">(optional)</span><input name="note" maxLength={200} placeholder="e.g. deposit…" /></label>
+                    <SubmitButton className="btn big" pendingLabel="Saving…">Record Payment</SubmitButton>
+                  </form>
                 </Popup>
               )}
-              <a href={waCustomer(sel, money?.due)} target="_blank" rel="noopener" className="btn ghost wa-btn">
-                Send confirmation on WhatsApp
+              <a href={waCustomer(sel, spans(selHours), money?.due, pk[day.find((b) => (b.ref ?? b.id) === selRef && b.package_id)?.package_id])} target="_blank" rel="noopener" className="btn ghost wa-btn">
+                Send Confirmation on WhatsApp
               </a>
             </>
           )}>
@@ -278,6 +342,7 @@ export default async function Admin({ searchParams }) {
           </ul>
         </>
       )}
+      </TabBody>
     </section>
   );
 }

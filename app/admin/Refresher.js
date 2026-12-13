@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import Icon from '@/app/Icon';
 import { TZ } from '@/lib/config';
 
 // One URL for every register() call (two different URLs would replace each other). The version names the worker's
@@ -17,13 +16,13 @@ const onNet = (fn) => {
 
 // Keeps the admin current. An iOS Home Screen app resumes on whatever page it last showed and has no reload gesture,
 // so re-fetch the server data every 30s while visible, whenever the app comes back to the front, and on pull-down.
-// router.refresh() keeps client state (a half-filled add-booking form survives). Also renders the header's refresh button.
+// router.refresh() keeps client state (a half-filled add-booking form survives). The menu's Refresh is in Tabs.js.
 // `at`: when the server rendered this data. A saved screen (the service worker shows the last one at launch), or data
 // older than 15 s when a refresh starts (an app resumed after a while): a thin bar says so until the fresh data is in.
 export default function Refresher({ at }) {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const [by, setBy] = useState(null); // 'pull' | 'button': what to animate; the quiet background refreshes show nothing
+  const [by, setBy] = useState(null); // 'pull': what to animate; the quiet background refreshes show nothing
   const online = useSyncExternalStore(onNet, () => navigator.onLine, () => true);
   const pill = useRef(null);
   const stamp = useRef(at);
@@ -97,8 +96,6 @@ export default function Refresher({ at }) {
 
   return (
     <>
-      <button type="button" className={`icon-btn${by === 'button' ? ' spin' : ''}`} onClick={() => { setBy('button'); refresh(); }}
-        disabled={by === 'button'} aria-label="Refresh" title="Refresh"><Icon name="refresh" /></button>
       <div ref={pill} className={`ptr${by === 'pull' ? ' busy' : ''}`} aria-hidden="true"><span>↓</span></div>
       <p className="saved-bar" role="status">{bar && `Saved at ${clock.format(at)} · ${bar}`}</p>
     </>

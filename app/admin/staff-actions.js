@@ -92,3 +92,22 @@ export async function setPrices(form) {
   await log(me.name, null, `Prices · ${text}`);
   done(form, `Saved: ${text}. Existing bookings keep their price.`);
 }
+
+// Combo packages: add (no id) or edit one. 1 hour of either court + food, one price. Never deleted: taking one off sale
+// hides it from the booking form; bookings already made keep it, at the price they were made at.
+export async function savePackage(form) {
+  const me = await owner();
+  if (!me) return;
+  const id = Number(form.get('id')) || null, onSale = form.get('on_sale') === 'on';
+  const name = String(form.get('name') ?? '').trim(), food = String(form.get('food') ?? '').trim() || null, price = parseRs(form.get('price'));
+  if (!name || name.length > 60) return done(form, 'Enter a name for the package (up to 60 characters)', true);
+  if (food?.length > 200) return done(form, 'Keep the food included to 200 characters', true);
+  if (!price) return done(form, 'Enter the package price in whole rupees', true);
+  const [p] = id
+    ? await sql`update packages set name = ${name}, food = ${food}, price = ${price}, on_sale = ${onSale}, updated_by = ${me.name}, updated_at = now()
+        where id = ${id} returning name`
+    : await sql`insert into packages (name, food, price, on_sale, updated_by) values (${name}, ${food}, ${price}, ${onSale}, ${me.name}) returning name`;
+  if (!p) return done(form, 'That package no longer exists', true);
+  await log(me.name, null, `Package ${id ? 'changed' : 'added'} · ${name}, ${rs(price)}${food ? ` · ${food}` : ''}${onSale ? '' : ' · off sale'}`);
+  done(form, `${id ? 'Saved' : 'Added'} ${name}, ${rs(price)}${onSale ? '' : ' (off sale)'}. Bookings already made keep their price.`);
+}

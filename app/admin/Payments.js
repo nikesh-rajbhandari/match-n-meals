@@ -1,13 +1,16 @@
 import Link from 'next/link';
+import { ViewTransition } from 'react';
 import { sql } from '@/lib/db';
 import { COURTS, TZ, rs, spans, bookingRef, waLink, waNumber } from '@/lib/config';
 import { today, isDate, addDays, dayLabel, shortDay, stampFmt } from '@/lib/dates';
 import { summarize, totals, discountOf, STATE } from '@/lib/money';
 import { bs, billKey } from '@/lib/admin';
+import { getPackages } from '@/lib/prices';
 import Icon from '@/app/Icon';
 import ConfirmButton from './ConfirmButton';
 import Popup from './Popup';
 import DayPicker from './DayPicker';
+import { dayType, SLIDE } from './slide';
 import PaymentForm from './PaymentForm';
 import History from './History';
 import { recordPayment, unconfirmPayment, refund, undoRefund, cancelBill, markNoShow, undoNoShow } from './payment-actions';
@@ -68,7 +71,7 @@ export default async function Payments({ q, owner }) {
   // The bills (pending and rejected requests haven't paid anything: they stay on the Bookings tab), their payments and
   // History load alongside: each query is a round trip to the database, so they run side by side, the last two finding
   // the bills' refs with the same filter instead of waiting for them.
-  const [moved, byRef, entries, acts] = await Promise.all([
+  const [moved, byRef, entries, acts, packages] = await Promise.all([
     sql`select coalesce(created_by, 'Not recorded') as who, method, sum(case when kind = 'payment' then amount else -amount end)::int as amount
       from payments where kind in ('payment', 'refund') and voided_at is null
         and (created_at at time zone ${TZ})::date between ${start} and ${end}
@@ -77,6 +80,8 @@ export default async function Payments({ q, owner }) {
       select coalesce(ref, id) as ref, min(court) as court, min(date)::text as day, min(name) as name, min(phone) as phone,
         coalesce(array_agg(hour order by hour) filter (where status = 'approved'), array_agg(hour order by hour)) as hours,
         coalesce(sum(rate) filter (where status = 'approved'), 0)::int as total,
+        coalesce(sum(rate) filter (where status = 'approved' and package_id is not null), 0)::int as pkg,
+        array_agg(distinct package_id) filter (where status = 'approved' and package_id is not null) as pkgs,
         bool_or(status = 'no_show') as no_show, bool_and(date + (hour + 1) * interval '1 hour' <= now() at time zone ${TZ}) as ended,
         max(changed_by) filter (where status in ('cancelled', 'no_show')) as cancelled_by
       from bookings where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court})
@@ -87,7 +92,9 @@ export default async function Payments({ q, owner }) {
     staffView || !owner ? [] : sql`select * from activity where ref in (select coalesce(ref, id) from bookings
       where date between ${start} and ${end} and status in ('approved', 'cancelled', 'no_show') and (${court} = 'all' or court = ${court}))
       order by at, id`,
+    staffView ? [] : getPackages(),
   ]);
+  const pkName = Object.fromEntries(packages.map((p) => [p.id, p.name]));
   const byStaff = moved.reduce((o, r) => ((o[r.who] ??= { cash: 0, qr: 0 })[r.method] += r.amount, o), {});
   const drawer = moved.reduce((t, r) => ({ ...t, [r.method]: t[r.method] + r.amount }), { cash: 0, qr: 0 });
   const taken = !owner ? [] : Object.entries(byStaff).map(([who, m]) => ({ who, ...m })).sort((a, b) => a.who.localeCompare(b.who));
@@ -104,9 +111,9 @@ export default async function Payments({ q, owner }) {
         <div className="week-head">
           <p className="label">{label}<small className="bs">{bs(start, 'D MMM')} - {bs(end, 'D MMM YYYY')}</small></p>
           <div className="week-nav">
-            {(t < start || t > end) && <Link className="today" href={href({ date: t })}>Today</Link>}
-            <Link aria-label={`Previous ${period}`} href={href({ date: prev })}><span aria-hidden="true">←</span></Link>
-            <Link aria-label={`Next ${period}`} href={href({ date: next })}><span aria-hidden="true">→</span></Link>
+            {(t < start || t > end) && <Link className="today" href={href({ date: t })} transitionTypes={dayType(t, start)}>Today</Link>}
+            <Link aria-label={`Previous ${period}`} href={href({ date: prev })} transitionTypes={['day-prev']}><span aria-hidden="true">←</span></Link>
+            <Link aria-label={`Next ${period}`} href={href({ date: next })} transitionTypes={['day-next']}><span aria-hidden="true">→</span></Link>
           </div>
         </div>
       )}
@@ -153,7 +160,8 @@ export default async function Payments({ q, owner }) {
     return {
       ...g[0], ref: Math.min(...g.map((b) => b.ref)), refs: g.map((b) => b.ref).sort((a, b) => a - b),
       hours: [...new Set((live.length ? live : g).flatMap((b) => b.hours))].sort((a, b) => a - b),
-      total: g.reduce((s, b) => s + b.total, 0), cancelled_by: g.find((b) => b.cancelled_by)?.cancelled_by,
+      total: g.reduce((s, b) => s + b.total, 0), pkg: g.reduce((s, b) => s + b.pkg, 0),
+      pkgs: [...new Set(g.flatMap((b) => b.pkgs ?? []))], cancelled_by: g.find((b) => b.cancelled_by)?.cancelled_by,
       no_show: g.some((b) => b.no_show), ended: g.every((b) => b.ended),
     };
   });
@@ -165,7 +173,7 @@ export default async function Payments({ q, owner }) {
   const tot = totals(all.map((b) => b.m)); // the boxes; billed - discounts - paid = to collect - owe back (see totals)
   const list = all.filter((b) => show === 'all' || OPEN.includes(b.m.state) === (show === 'open'));
   const backFor = (ref) => `${href({ open: ref })}#pay-${ref}`; // after an action, land back on the row, opened
-  const opened = Number(q.open); // ?open=<bill ref>: that bill starts expanded
+  const opened = Number(q.open); // ?open=<bill ref>: that bill's popup starts open
   const Back = ({ to }) => <input type="hidden" name="back" value={backFor(to)} />;
   const Method = () => (
     <select name="method" aria-label="Method" defaultValue="cash"><option value="cash">Cash</option><option value="qr">QR</option></select>
@@ -206,6 +214,9 @@ export default async function Payments({ q, owner }) {
         ))}
       </nav>
 
+      {/* another day / week / month's bills slide in from the side the date moved to (DayPicker's link types) */}
+      <ViewTransition key={`${period}|${start}`} {...SLIDE} default="none">
+      <div>
       {list.length === 0 ? (
         <p className="empty">{all.length ? 'Nothing here. Try another filter.' : `No approved bookings ${period === 'day' ? 'on this day' : `in this ${period}`}.`}</p>
       ) : (
@@ -218,18 +229,17 @@ export default async function Payments({ q, owner }) {
             const lastRefund = live.findLast((e) => e.kind === 'refund'); // what Undo Refund voids
             return (
               <li key={b.ref} id={`pay-${b.ref}`} className="pay-item">
-                {/* collapsed: one line per bill, so a day's bills fit on a phone screen; tap to open the bill and its actions */}
-                <details open={b.refs.includes(opened)}>
-                <summary className="pay-sum">
+                {/* one line per bill, so a day's bills fit on a phone screen; tap to open the bill and its actions in a popup */}
+                <Popup className="pay-sum" open={b.refs.includes(opened)} title={b.name} close="Close" label={<>
                   <strong className="clip">{b.name}</strong>
                   <span className="pay-sum-when">
-                    <Icon name={b.court} /> {period !== 'day' && `${shortDay(b.day)} · `}{spans(b.hours).replaceAll(':00', '')}
+                    <Icon name={b.court} /> {period !== 'day' && `${shortDay(b.day)} · `}{spans(b.hours)}
                   </span>
                   <span className="pay-sum-money">
                     <span className={`status ${m.state}`}>{STATE[m.state]}{m.state === 'held' && ` · ${rs(m.held)} held`}</span>
                     {m.due > 0 && <b>{rs(m.due)} due</b>}
                   </span>
-                </summary>
+                </>}>
                 <div className="request pay-row">
                 <Link href={`/admin?${new URLSearchParams({ court: b.court, date: b.day, hour: b.hours[0] })}#detail`} className="request-when">
                   <strong>{shortDay(b.day)}, {spans(b.hours)} <small className="bs">{bs(b.day, 'D MMMM')}</small></strong>
@@ -247,7 +257,7 @@ export default async function Payments({ q, owner }) {
                   {m.total > 0 && (m.due > 0 ? (
                     <Popup className="btn small" label="Record Payment" title="Record Payment">
                       <p><b translate="no">{codes(b)}</b> · {b.name}</p>
-                      <PaymentForm action={recordPayment} back={backFor(b.ref)} bookingRef={b.ref} total={m.total} court={m.court} water={m.water} bottles={m.bottles} paid={m.paid}
+                      <PaymentForm action={recordPayment} back={backFor(b.ref)} bookingRef={b.ref} total={m.total} court={m.court} pkg={m.pkg} water={m.water} bottles={m.bottles} paid={m.paid}
                         discount={pct ? pct.slice(0, -1) : m.discount ? String(m.discount) : ''} pct={!!pct} />
                     </Popup>
                   ) : lastPaid && (
@@ -293,7 +303,8 @@ export default async function Payments({ q, owner }) {
 
                 {/* the price breakdown, always shown: total, each entry with who made it (undone ones struck through), what's left */}
                 <ul className="pay-bill">
-                  <li><span>{m.bottles ? 'Court' : 'Total'}{!m.court && ` (${m.state === 'noshow' ? 'no-show' : 'cancelled'}${b.cancelled_by ? `, marked by ${b.cancelled_by}` : ''})`}</span><b>{rs(m.court)}</b></li>
+                  {m.pkg > 0 && <li><span>{b.pkgs.map((id) => pkName[id]).join(', ')} <small className="muted">(court + food)</small></span><b>{rs(m.pkg)}</b></li>}
+                  {(m.base > 0 || !m.pkg) && <li><span>{m.bottles || m.pkg ? 'Court' : 'Total'}{!m.court && ` (${m.state === 'noshow' ? 'no-show' : 'cancelled'}${b.cancelled_by ? `, marked by ${b.cancelled_by}` : ''})`}</span><b>{rs(m.base)}</b></li>}
                   {m.bottles > 0 && <li><span>Water × {m.bottles}</span><b>{rs(m.water)}</b></li>}
                   {/* plain amounts, the label says which way the money went; only a discount (off the price) gets a minus.
                       A closed bill (cancelled / no-show) has no price, so no discount. */}
@@ -306,7 +317,7 @@ export default async function Payments({ q, owner }) {
                           {{ discount: 'Replaced', refund: 'Undone' }[e.kind] ?? 'Unconfirmed'}{e.voided_by && ` by ${e.voided_by}`}, {stampFmt.format(new Date(e.voided_at))}
                         </small>}
                       </span>
-                      <b>{e.voided_at ? <s>{rs(e.amount)}</s> : e.kind === 'discount' ? `−${rs(discountOf(e, m.court))}` : rs(e.amount)}</b>
+                      <b>{e.voided_at ? <s>{rs(e.amount)}</s> : e.kind === 'discount' ? `−${rs(discountOf(e, m.base))}` : rs(e.amount)}</b>
                     </li>
                   ))}
                   <li className="payable">
@@ -325,12 +336,14 @@ export default async function Payments({ q, owner }) {
                   </form>
                 )}
                 </div>
-                </details>
+                </Popup>
               </li>
             );
           })}
         </ul>
       )}
+      </div>
+      </ViewTransition>
     </>
   );
 }
